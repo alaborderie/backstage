@@ -213,7 +213,7 @@ the pull requests they opened. PR state and CI are read with your own GitHub
 token, so a guest session shows PRs as unknown.
 
 The source is the Git submodule `external/cloud-agents`, pinned to
-`90e0861e8a97c8501a72eed3efce5704db516615`; its three plugin directories are Yarn
+`a0d42ca97a38867841eed919c881a5310df87272`; its three plugin directories are Yarn
 workspaces. No npm publication or vendored source copy is needed. Yarn 4 Git
 workspace packing was tested: upstream's prepack rewrites entry points to `dist`
 but does not build it, leaving archives without executable entry points. Building
