@@ -3,7 +3,7 @@ kind: Template
 metadata:
   name: review-pull-request
   title: Review a pull request
-  description: Start a read-only cloud agent that leaves a pending review on a pull request
+  description: Start a read-only cloud agent that publishes a review (approves when it has nothing to raise)
   tags:
     - cloud-agents
 spec:
@@ -45,7 +45,7 @@ spec:
 
           Pull request: ${{ parameters.prUrl }}
 
-          Never commit, push, merge, approve, close or request changes. Never check out the pull request in your own work directory.
+          Never commit, push, merge or close the pull request, and never check out the pull request in your own work directory. Never leave a pending review: every review you create must be submitted with an `event`.
 
           1. Read the pull request and its discussion with `gh pr view ${{ parameters.prUrl }} --comments`.
           2. Read the diff with `gh pr diff ${{ parameters.prUrl }}`.
@@ -54,16 +54,17 @@ spec:
              git worktree add --detach /tmp/pr-review FETCH_HEAD
              If /tmp/pr-review already exists, remove it first.
           4. In /tmp/pr-review, read AGENTS.md, CLAUDE.md, README.md and CONTRIBUTING.md if present, then run the repository's documented checks.
-          5. Post exactly one PENDING review so the user can edit and submit it from GitHub: write a JSON body to /tmp/pr-review.json with a summary `body` and a `comments` array whose entries each start with a severity such as "blocking:", "should fix:" or "nit:", plus `path`, `line` and `body`, then run:
+          5. Publish the review in one call. Write /tmp/pr-review.json with:
+             - `body`: a summary of what the pull request does, and the checks you ran with their results;
+             - `comments`: the inline findings, each with `path`, `line`, `side: "RIGHT"` and a `body` that starts with a severity, `blocking:`, `should fix:` or `nit:`;
+             - `event`: `REQUEST_CHANGES` when any finding is `blocking:`, `COMMENT` when there are only `should fix:` or `nit:` findings, or `APPROVE` when there is nothing to raise and the checks pass. For `APPROVE`, leave `comments` empty and start `body` with `LGTM:` followed by the checks you ran.
+             Then run:
              gh api --method POST repos/${{ parameters.prUrl.split('/')[3] }}/${{ parameters.prUrl.split('/')[4] }}/pulls/${{ parameters.prUrl.split('/')[6] }}/reviews --input /tmp/pr-review.json
-             Omit the `event` field so the review stays pending.
-          6. End with a short summary message: the checks you ran, their results, and the URL of the review.
+          6. Fallback when GitHub refuses the review with HTTP 422. GitHub refuses `APPROVE` and `REQUEST_CHANGES` on a pull request its token's user authored (for example "Can not approve your own pull request"). Then set `event` to `COMMENT`, keep the same `comments`, and post again with `body` prefixed by one line saying GitHub refused the approval or change request and which one you intended; for an intended `APPROVE` that line is `Nothing to raise (LGTM).`. If GitHub refuses an inline comment because its `line` is not part of the diff (a 422 about `line` or `position`), move that finding into `body` and post again. Retry at most twice; if it still fails, delete any pending review you created with `gh api --method DELETE repos/${{ parameters.prUrl.split('/')[3] }}/${{ parameters.prUrl.split('/')[4] }}/pulls/${{ parameters.prUrl.split('/')[6] }}/reviews/<id>`, then end with the error and do not leave a pending review.
+          7. End with a short summary message: the checks you ran and their results, the event GitHub accepted (`APPROVE`, `COMMENT` or `REQUEST_CHANGES`), whether a fallback happened, and the review URL (`html_url` of the response).
   output:
     links:
       - title: Open the agent
         url: /cloud-agents/agents/${{ steps.agent.output.agent.id }}
       - title: Open the pull request
         url: ${{ parameters.prUrl }}
-    text:
-      - title: Branch
-        content: ${{ steps.agent.output.agent.branch }}

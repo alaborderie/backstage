@@ -18,8 +18,8 @@ plugin puts the rendered prompt in the run's Kubernetes Secret, and the fake
 redacts recorded Secrets on disk. So this check reads the prompt keys from the
 recorded Secret under `<dir>/secrets/`, then reads the live Secret from the
 fake Kubernetes API (127.0.0.1 only, dummy token from `<dir>/kubeconfig`) to
-require the exact issue/PR URL and, for the review, `PENDING` and `Never
-commit`.
+require the exact issue/PR URL and, for the review, `Never commit`, the three
+review events, the 422 fallback wording, and the absence of `PENDING`.
 
 Python 3 stdlib only.
 """
@@ -62,7 +62,10 @@ TEMPLATES = [
         'title': f'Review {REPO}#2',
         'values': {'prUrl': PR_URL, 'tier': 'flash'},
         'url': PR_URL,
-        'words': ['PENDING', 'Never commit'],
+        'words': [
+            'Never commit', 'APPROVE', 'REQUEST_CHANGES', 'COMMENT',
+            'event', 'GitHub refused'],
+        'forbidden': ['PENDING'],
         'base': 'main',
     },
 ]
@@ -356,6 +359,9 @@ def check_prompt(template, job, job_name):
     for needle in needles:
         if needle not in prompt:
             fail(f'{name} prompt', f'missing {needle!r}')
+    for forbidden in template.get('forbidden') or []:
+        if forbidden in prompt:
+            fail(f'{name} prompt', f'still contains {forbidden!r}')
 
 
 def wait_for_agent(template, agent_id, token):

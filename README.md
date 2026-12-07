@@ -302,15 +302,17 @@ one.
   owner and name, and asks it to fix the issue with a test and open a pull request
   whose body says `Fixes <issue URL>`.
 - **Review a pull request** takes a pull request URL and starts a read-only agent.
-  It reviews in a detached worktree and never commits, pushes, merges, approves or
-  closes; it leaves exactly one pending review with inline comments that each name
-  a severity, so you can edit and submit it from GitHub.
+  It reviews in a detached worktree and never commits, pushes, merges or closes.
+  It publishes exactly one submitted review with inline comments that each name a
+  severity, and it approves when it has nothing to raise. On a pull request the
+  token's user authored, GitHub refuses an approval or change request, so the agent
+  re-posts the same review as a `COMMENT` review that says what it intended.
 
 Both forms pick a tier: `flash` (OpenCode DeepSeek), `sol` (Codex) or `opus`
 (Claude). The templates carry the `cloud-agents` tag and belong to
 `user:default/alaborderie`.
 
-Production needs the same catalog location added to `app-config.production.yaml`;
-that change is not part of this one. Locally, `scripts/start-agent-templates-check.sh`
+Production loads the same templates through `./catalog/templates/*.yaml` in
+`app-config.production.yaml`. Locally, `scripts/start-agent-templates-check.sh`
 and `python3 scripts/run-agent-templates-check.py` run both templates against
 fakes.
