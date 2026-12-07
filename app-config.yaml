@@ -9,19 +9,24 @@ app:
         config:
           path: /
           defaultConfig:
-            - component: GithubOpenIssues
+            - component: home-page-widget:cloud-agents/digest
               column: 0
               row: 0
+              width: 12
+              height: 4
+            - component: GithubOpenIssues
+              column: 0
+              row: 4
               width: 7
               height: 12
             - component: GithubPullRequests
               column: 7
-              row: 0
+              row: 4
               width: 5
               height: 6
             - component: home-page-widget:cloud-agents/cloud-agents
               column: 7
-              row: 6
+              row: 10
               width: 5
               height: 6
     - home-page-widget:home/github-issues:
@@ -41,6 +46,9 @@ backend:
     origin: http://localhost:3000
     methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
     credentials: true
+  # The Scaffolder sees the cloud-agents actions through this registry.
+  actions:
+    pluginSources: [catalog, cloud-agents, scaffolder]
   database:
     client: better-sqlite3
     connection: ':memory:'
@@ -66,6 +74,10 @@ catalog:
       target: ../../catalog/org.yaml
       rules:
         - allow: [User, Group]
+    - type: file
+      target: ../../catalog/templates/*.yaml
+      rules:
+        - allow: [Template]
 inventory:
   github:
     owners:

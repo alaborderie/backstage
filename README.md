@@ -179,13 +179,14 @@ Use `/maintain-verification-skill` when routes, auth, or startup change.
 ## Ember home and navigation
 
 `external/ember` pins `alaborderie/backstage-ember` at
-`61469ea69bba5b74e94067d6d6404ebcf7a792f9`. Its `plugins/*` directories are
+`03c6d3c0e8e0b454bb33082a4b18e523ad493e74`. Its `plugins/*` directories are
 Yarn workspaces and are copied into the Docker build. The app discovers both
 `@alaborderie/backstage-plugin-app-module-ember` and
 `@alaborderie/backstage-plugin-home-module-github` through `app.packages: all`.
 Ember supplies the only theme, responsive navigation, greeting and home tiles.
 
-The home page is `/`; the catalog is `/catalog`. `app-config.yaml` sets a
+The home page is `/`; the catalog is `/catalog`. `app-config.yaml` sets an
+Overnight widget spanning the top row (12 columns, 4 rows), above a
 7-column issues panel beside 5-column pull requests and cloud agents panels.
 The compact 12/6/6-row heights keep empty guest widgets usable; loaded lists
 scroll within their panels. Users can resize the grid. Issues use owner
@@ -205,8 +206,14 @@ The sidebar discovers its Cloud agents item. The backend serves `/api/cloud-agen
 Entities with `github.com/project-slug` show a New agent card that opens
 `/cloud-agents/new` with the repository and entity context prefilled.
 
+The top home widget, Overnight, calls `GET /api/cloud-agents/digest` (also
+exposed as the read-only `cloud-agents:get-digest` action) to show what your
+agents did since yesterday evening: what needs you, what failed, and the CI of
+the pull requests they opened. PR state and CI are read with your own GitHub
+token, so a guest session shows PRs as unknown.
+
 The source is the Git submodule `external/cloud-agents`, pinned to
-`1a15f9e28609ea1606e4df13dee5d2b90da4de04`; its six plugin directories are Yarn
+`a0d42ca97a38867841eed919c881a5310df87272`; its six plugin directories are Yarn
 workspaces. No npm publication or vendored source copy is needed. Yarn 4 Git
 workspace packing was tested: upstream's prepack rewrites entry points to `dist`
 but does not build it, leaving archives without executable entry points. Building
@@ -226,15 +233,16 @@ git add external/cloud-agents yarn.lock
 
 Production uses these additional environment variables. Only
 `CLOUD_AGENTS_RUNNER_IMAGE` and `CLOUD_AGENTS_ENCRYPTION_KEY` are required.
-`CLOUD_AGENTS_NAMESPACE` defaults to `cloud-agents`, and the runner backend URL
-is optional:
+`CLOUD_AGENTS_NAMESPACE` defaults to `cloud-agents`; the runner backend URL and
+the assistant key are optional:
 
-| Variable                          | Purpose                                                                                                    |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `CLOUD_AGENTS_NAMESPACE`          | Namespace for Jobs, Pods, and Secrets (default `cloud-agents`)                                             |
-| `CLOUD_AGENTS_RUNNER_IMAGE`       | Runner image tag or digest                                                                                 |
-| `CLOUD_AGENTS_ENCRYPTION_KEY`     | Stable base64-encoded 32-byte credential encryption key                                                    |
-| `CLOUD_AGENTS_RUNNER_BACKEND_URL` | Optional Backstage base URL reachable by runner pods, such as `http://backstage.default.svc.cluster.local` |
+| Variable                          | Purpose                                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `CLOUD_AGENTS_NAMESPACE`          | Namespace for Jobs, Pods, and Secrets (default `cloud-agents`)                                              |
+| `CLOUD_AGENTS_RUNNER_IMAGE`       | Runner image tag or digest                                                                                  |
+| `CLOUD_AGENTS_ENCRYPTION_KEY`     | Stable base64-encoded 32-byte credential encryption key                                                     |
+| `CLOUD_AGENTS_RUNNER_BACKEND_URL` | Optional Backstage base URL reachable by runner pods, such as `http://backstage.default.svc.cluster.local`  |
+| `ASSISTANT_OPENCODE_GO_API_KEY`   | Optional OpenCode Go key for the assistant's chat model; without it each assistant message answers HTTP 503 |
 
 With the runner backend URL set, pods fetch the current GitHub token through
 `/api/cloud-agents/runner/github-token` using a per-run token. The plugin handles
@@ -299,3 +307,29 @@ After inspection, run the printed `bash /tmp/backstage-cloud-check.*/stop.sh`
 command for that instance. It removes only its app, Postgres, and Docker network.
 The evidence directory remains and includes an admin kind kubeconfig; remove
 that directory after inspection. Never mount this local config into production.
+
+## Agent templates
+
+Two Scaffolder templates start a cloud agent through the `cloud-agents:create-agent`
+action. They live in `catalog/templates/` and the local catalog loads them through
+`../../catalog/templates/*.yaml` in `app-config.yaml`. Open `/create` to launch
+one.
+
+- **Fix a GitHub issue** takes an issue URL, starts the agent on that repository's
+  owner and name, and asks it to fix the issue with a test and open a pull request
+  whose body says `Fixes <issue URL>`.
+- **Review a pull request** takes a pull request URL and starts a read-only agent.
+  It reviews in a detached worktree and never commits, pushes, merges or closes.
+  It publishes exactly one submitted review with inline comments that each name a
+  severity, and it approves when it has nothing to raise. On a pull request the
+  token's user authored, GitHub refuses an approval or change request, so the agent
+  re-posts the same review as a `COMMENT` review that says what it intended.
+
+Both forms pick a tier: `flash` (OpenCode DeepSeek), `sol` (Codex) or `opus`
+(Claude). The templates carry the `cloud-agents` tag and belong to
+`user:default/alaborderie`.
+
+Production loads the same templates through `./catalog/templates/*.yaml` in
+`app-config.production.yaml`. Locally, `scripts/start-agent-templates-check.sh`
+and `python3 scripts/run-agent-templates-check.py` run both templates against
+fakes.

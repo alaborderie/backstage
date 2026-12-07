@@ -1,0 +1,69 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: fix-github-issue
+  title: Fix a GitHub issue
+  description: Start a cloud agent that fixes a GitHub issue and opens a pull request
+  tags:
+    - cloud-agents
+spec:
+  owner: user:default/alaborderie
+  type: cloud-agent
+  parameters:
+    - title: Issue
+      required:
+        - issueUrl
+      properties:
+        issueUrl:
+          title: Issue URL
+          type: string
+          description: Full URL of the GitHub issue to fix
+          pattern: '^https://github\.com/[^/]+/[^/]+/issues/[0-9]+$'
+          ui:autofocus: true
+        tier:
+          title: Agent tier
+          type: string
+          enum:
+            - flash
+            - sol
+            - opus
+          default: flash
+          enumNames:
+            - 'Cheap: flash (OpenCode DeepSeek)'
+            - 'Standard: sol (Codex)'
+            - 'Strong: opus (Claude)'
+        base:
+          title: Base branch
+          type: string
+          default: main
+  steps:
+    - id: agent
+      name: Start the agent
+      action: cloud-agents:create-agent
+      input:
+        repo: ${{ parameters.issueUrl.split('/')[3] }}/${{ parameters.issueUrl.split('/')[4] }}
+        tier: ${{ parameters.tier }}
+        base: ${{ parameters.base }}
+        title: Fix ${{ parameters.issueUrl.split('/')[3] }}/${{ parameters.issueUrl.split('/')[4] }}#${{ parameters.issueUrl.split('/')[6] }}
+        prompt: |
+          You are fixing a GitHub issue.
+
+          Issue: ${{ parameters.issueUrl }}
+
+          1. Read the issue and all its comments with `gh issue view ${{ parameters.issueUrl }} --comments`.
+          2. If the repository has AGENTS.md, CLAUDE.md, README.md or CONTRIBUTING.md, read each one that exists and follow its instructions.
+          3. Make the smallest change that fixes the issue and add or update a test that covers it.
+          4. Run the repository's documented checks (its test, lint and typecheck commands) and fix what they report.
+          5. Commit, push the branch, and open a pull request against `${{ parameters.base }}` whose body contains `Fixes ${{ parameters.issueUrl }}`, the commands you ran, and their results.
+          6. When the issue is unclear or the fix needs a decision only the maintainer can make, ask with the ask_user tool instead of guessing.
+
+          Keep the change scoped to the issue: do not change unrelated code.
+  output:
+    links:
+      - title: Open the agent
+        url: /cloud-agents/agents/${{ steps.agent.output.agent.id }}
+      - title: Open the issue
+        url: ${{ parameters.issueUrl }}
+    text:
+      - title: Branch
+        content: ${{ steps.agent.output.agent.branch }}

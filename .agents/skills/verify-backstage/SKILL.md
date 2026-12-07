@@ -43,10 +43,12 @@ Choose Guest, then inspect `/` (home), `/catalog`, `/cloud-agents`,
 `/cloud-agents/new`, and `/cloud-agents/settings` at widths 1440px and 390px.
 Require `body[data-theme-name="ember"]`, no horizontal document overflow, and
 no console errors from app or plugin code. Home must show the greeting, tiles,
-Open issues, Pull requests and Cloud agents. The cloud widget's defaultConfig
-component name is `home-page-widget:cloud-agents/cloud-agents`: upstream uses
-its extension ID because the widget declares no explicit `params.name`.
-The home grid uses compact 12/6/6-row heights for issues/PRs/agents, with issues
+Overnight, Open issues, Pull requests and Cloud agents. The cloud widgets'
+defaultConfig component names are `home-page-widget:cloud-agents/digest` and
+`home-page-widget:cloud-agents/cloud-agents`: upstream uses its extension ID
+because each widget declares no explicit `params.name`. The home grid puts
+Overnight across the top (12 columns, 4 rows); below it, 7-column issues sit
+beside 5-column PRs and agents at compact 12/6/6-row heights, with issues
 spanning both right-hand panels. Loaded lists scroll within their panels.
 The catalog now lives at `/catalog`, not `/`.
 
