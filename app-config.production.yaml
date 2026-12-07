@@ -62,6 +62,10 @@ catalog:
       target: ./catalog/org.yaml
       rules:
         - allow: [User, Group]
+    - type: file
+      target: ./catalog/templates/*.yaml
+      rules:
+        - allow: [Template]
 
 cloudAgents:
   namespace: ${CLOUD_AGENTS_NAMESPACE}
