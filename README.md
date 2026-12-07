@@ -185,7 +185,8 @@ Yarn workspaces and are copied into the Docker build. The app discovers both
 `@alaborderie/backstage-plugin-home-module-github` through `app.packages: all`.
 Ember supplies the only theme, responsive navigation, greeting and home tiles.
 
-The home page is `/`; the catalog is `/catalog`. `app-config.yaml` sets a
+The home page is `/`; the catalog is `/catalog`. `app-config.yaml` sets an
+Overnight widget spanning the top row (12 columns, 4 rows), above a
 7-column issues panel beside 5-column pull requests and cloud agents panels.
 The compact 12/6/6-row heights keep empty guest widgets usable; loaded lists
 scroll within their panels. Users can resize the grid. Issues use owner
@@ -205,8 +206,14 @@ The sidebar discovers its Cloud agents item. The backend serves `/api/cloud-agen
 Entities with `github.com/project-slug` show a New agent card that opens
 `/cloud-agents/new` with the repository and entity context prefilled.
 
+The top home widget, Overnight, calls `GET /api/cloud-agents/digest` (also
+exposed as the read-only `cloud-agents:get-digest` action) to show what your
+agents did since yesterday evening: what needs you, what failed, and the CI of
+the pull requests they opened. PR state and CI are read with your own GitHub
+token, so a guest session shows PRs as unknown.
+
 The source is the Git submodule `external/cloud-agents`, pinned to
-`d39f2051795485d7f9210f2b50ee10b55dc6fe89`; its three plugin directories are Yarn
+`a0d42ca97a38867841eed919c881a5310df87272`; its three plugin directories are Yarn
 workspaces. No npm publication or vendored source copy is needed. Yarn 4 Git
 workspace packing was tested: upstream's prepack rewrites entry points to `dist`
 but does not build it, leaving archives without executable entry points. Building
