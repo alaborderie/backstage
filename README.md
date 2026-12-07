@@ -227,11 +227,11 @@ git add external/cloud-agents yarn.lock
 Production uses these additional environment variables. The runner backend URL is
 optional; the other variables are required:
 
-| Variable                      | Purpose                                                 |
-| ----------------------------- | ------------------------------------------------------- |
-| `CLOUD_AGENTS_NAMESPACE`      | Namespace for Jobs, Pods, and Secrets (`cloud-agents`)  |
-| `CLOUD_AGENTS_RUNNER_IMAGE`   | Runner image tag or digest                              |
-| `CLOUD_AGENTS_ENCRYPTION_KEY` | Stable base64-encoded 32-byte credential encryption key |
+| Variable                          | Purpose                                                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `CLOUD_AGENTS_NAMESPACE`          | Namespace for Jobs, Pods, and Secrets (`cloud-agents`)                                                     |
+| `CLOUD_AGENTS_RUNNER_IMAGE`       | Runner image tag or digest                                                                                 |
+| `CLOUD_AGENTS_ENCRYPTION_KEY`     | Stable base64-encoded 32-byte credential encryption key                                                    |
 | `CLOUD_AGENTS_RUNNER_BACKEND_URL` | Optional Backstage base URL reachable by runner pods, such as `http://backstage.default.svc.cluster.local` |
 
 With the runner backend URL set, pods fetch the current GitHub token through
@@ -290,3 +290,27 @@ After inspection, run the printed `bash /tmp/backstage-cloud-check.*/stop.sh`
 command for that instance. It removes only its app, Postgres, and Docker network.
 The evidence directory remains and includes an admin kind kubeconfig; remove
 that directory after inspection. Never mount this local config into production.
+
+## Agent templates
+
+Two Scaffolder templates start a cloud agent through the `cloud-agents:create-agent`
+action. They live in `catalog/templates/` and the local catalog loads them through
+`../../catalog/templates/*.yaml` in `app-config.yaml`. Open `/create` to launch
+one.
+
+- **Fix a GitHub issue** takes an issue URL, starts the agent on that repository's
+  owner and name, and asks it to fix the issue with a test and open a pull request
+  whose body says `Fixes <issue URL>`.
+- **Review a pull request** takes a pull request URL and starts a read-only agent.
+  It reviews in a detached worktree and never commits, pushes, merges, approves or
+  closes; it leaves exactly one pending review with inline comments that each name
+  a severity, so you can edit and submit it from GitHub.
+
+Both forms pick a tier: `flash` (OpenCode DeepSeek), `sol` (Codex) or `opus`
+(Claude). The templates carry the `cloud-agents` tag and belong to
+`user:default/alaborderie`.
+
+Production needs the same catalog location added to `app-config.production.yaml`;
+that change is not part of this one. Locally, `scripts/start-agent-templates-check.sh`
+and `python3 scripts/run-agent-templates-check.py` run both templates against
+fakes.
