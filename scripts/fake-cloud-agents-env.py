@@ -2,7 +2,11 @@
 """Fake Kubernetes and GitHub APIs for a local end-to-end cloud agent run.
 
 Serves only the calls the cloud-agents backend plugin makes against the
-Kubernetes API (Jobs, Secrets, Pods, pod logs, events) plus GitHub's `/user`.
+Kubernetes API (Jobs, Secrets, Pods, pod logs, events) plus GitHub's `/user`,
+`/repos/<owner>/<name>/pulls/<n>` and
+`/repos/<owner>/<name>/commits/<sha>/check-runs` (both gated on a
+`Authorization: Bearer` header, for the morning digest). `--checks` picks the
+check-run scenario: `failing` (default), `passing`, `pending` or `none`.
 Each created Job gets one Pod that reaches Running, prints a runner event
 stream (events.v1 schema) ending in `run.finished` with a pull request URL,
 then reaches Succeeded with exit code 0.
@@ -38,6 +42,7 @@ RUN_ID_LABEL = 'cloud-agents/run-id'
 DEFAULT_REPO = 'alaborderie/cloud-agent-runner-sandbox'
 REPO_PATTERN = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 HARNESSES = ('claude', 'codex', 'opencode')
+CHECK_MODES = ('failing', 'passing', 'pending', 'none')
 
 
 def now_iso():
@@ -47,6 +52,32 @@ def now_iso():
 
 def short_suffix(seed):
     return hashlib.sha1(seed.encode()).hexdigest()[:5]
+
+
+def pull_head_sha(owner, name, number):
+    """Deterministic 40-hex head sha for one fake pull request."""
+    return hashlib.sha1(f'{owner}/{name}/{number}'.encode()).hexdigest()
+
+
+def check_runs_body(mode):
+    """The check-runs list the fake GitHub reports for one `--checks` mode."""
+    success = {'name': 'lint', 'status': 'completed', 'conclusion': 'success'}
+    runs = {
+        'failing': [
+            dict(success),
+            {'name': 'test', 'status': 'completed', 'conclusion': 'failure'},
+        ],
+        'passing': [
+            dict(success),
+            {'name': 'test', 'status': 'completed', 'conclusion': 'success'},
+        ],
+        'pending': [
+            dict(success),
+            {'name': 'test', 'status': 'in_progress', 'conclusion': None},
+        ],
+        'none': [],
+    }.get(mode, [])
+    return {'total_count': len(runs), 'check_runs': runs}
 
 
 def redacted(body):
@@ -836,18 +867,44 @@ class KubeHandler(QuietHandler):
 
 
 class GithubHandler(QuietHandler):
+    PULL_PATH = re.compile(r'^/repos/([^/]+)/([^/]+)/pulls/(\d+)$')
+    CHECKS_PATH = re.compile(
+        r'^/repos/([^/]+)/([^/]+)/commits/([0-9a-fA-F]+)/check-runs$')
+
     def do_GET(self):
         self.dispatch('GET')
 
     def do_POST(self):
         self.dispatch('POST')
 
+    def authorized(self):
+        scheme, _, token = (self.headers.get('Authorization') or '').partition(
+            ' ')
+        return scheme.lower() == 'bearer' and bool(token.strip())
+
     def dispatch(self, method):
         path = urlparse(self.path).path
         self.server.record(f'{method} {path}')
         if method == 'GET' and path == '/user':
             return self.send_json(200, {'login': 'local-check'})
-        return self.send_json(404, {'message': 'Not Found'})
+        pull = self.PULL_PATH.match(path) if method == 'GET' else None
+        checks = self.CHECKS_PATH.match(path) if method == 'GET' else None
+        if pull is None and checks is None:
+            return self.send_json(404, {'message': 'Not Found'})
+        if not self.authorized():
+            return self.send_json(401, {'message': 'Requires authentication'})
+        if pull is not None:
+            owner, name, number = pull.group(1), pull.group(2), int(
+                pull.group(3))
+            return self.send_json(200, {
+                'number': number,
+                'state': 'open',
+                'merged': False,
+                'head': {'sha': pull_head_sha(owner, name, number)},
+                'html_url': f'https://github.com/{owner}/{name}/pull/{number}',
+                'title': f'Fake PR {number}',
+            })
+        return self.send_json(200, check_runs_body(self.server.checks))
 
 
 class KubeServer(ThreadingHTTPServer):
@@ -859,9 +916,10 @@ class GithubServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, handler, log_path):
+    def __init__(self, address, handler, log_path, checks='failing'):
         super().__init__(address, handler)
         self.log_path = log_path
+        self.checks = checks
         self.log_lock = threading.Lock()
 
     def record(self, line):
@@ -904,6 +962,9 @@ def main():
                         help='pull request number reported by the run')
     parser.add_argument('--run-seconds', type=float, default=3,
                         help='how long the fake runner pod takes to finish')
+    parser.add_argument('--checks', choices=CHECK_MODES, default='failing',
+                        help='check-run scenario served for a PR head sha: '
+                             'failing (default), passing, pending, or none')
     args = parser.parse_args()
 
     root = os.path.abspath(os.path.expanduser(args.dir))
@@ -916,7 +977,7 @@ def main():
     kube = KubeServer(('127.0.0.1', args.kube_port), KubeHandler)
     kube.store = store
     github = GithubServer(('127.0.0.1', args.github_port), GithubHandler,
-                          github_log)
+                          github_log, args.checks)
     kube_url = f'http://127.0.0.1:{kube.server_address[1]}'
     github_url = f'http://127.0.0.1:{github.server_address[1]}'
 
