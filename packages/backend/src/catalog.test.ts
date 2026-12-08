@@ -33,8 +33,9 @@ const catalogFiles = globSync(
 
 const documents = catalogFiles.flatMap(file =>
   parseAllDocuments(read(file)).map((doc, index) => {
-    if (doc.errors.length > 0) {
-      throw new Error(`${file}: ${doc.errors[0].message}`);
+    const [error] = doc.errors;
+    if (error) {
+      throw new Error(`${file}: ${error.message}`);
     }
     return {
       file,
