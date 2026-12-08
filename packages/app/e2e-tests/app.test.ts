@@ -18,6 +18,10 @@ import { test, expect } from '@playwright/test';
 
 test('GitHub is the only sign-in provider', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Sign in with GitHub', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Enter', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText('Sign in with GitHub', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enter', exact: true }),
+  ).toHaveCount(0);
 });

@@ -8,7 +8,7 @@ description: Verify Backstage container startup, frontend serving, and GitHub-on
 ## Launch
 
 Use Docker on the current machine, Node 24 and Corepack for source checks.
-Run `yarn install --immutable`, `yarn tsc`, `yarn lint:all`, and
+Run `yarn install --immutable`, `yarn tsc`, `yarn lint:all`, `yarn prettier:check`, and
 `yarn test --watch=false --runInBand`. Build with
 `docker build -t backstage:proof .`, or pull the shipped artifact with
 `docker pull ghcr.io/alaborderie/backstage:latest`.

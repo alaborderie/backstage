@@ -28,6 +28,7 @@ startup but cannot complete GitHub login. Real login requires the OAuth app.
 ```sh
 yarn tsc
 yarn lint:all
+yarn prettier:check
 yarn test --watch=false --runInBand
 docker build -t backstage:local .
 bash scripts/verify-image.sh backstage:local
