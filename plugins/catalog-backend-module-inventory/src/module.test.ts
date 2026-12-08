@@ -198,7 +198,7 @@ describe('catalogModuleInventory refresh', () => {
     expect(warn).toHaveBeenCalledWith(expect.any(String), failure);
   });
 
-  it('leaves the cluster untouched when GitHub fails before any repository list', async () => {
+  it('skips the cluster read when GitHub fails before any repository list', async () => {
     readGithub.mockRejectedValue(new Error('GitHub is down'));
     readCluster.mockResolvedValue(snapshot);
     const { refresh, github, cluster } = await startInventory();
@@ -206,6 +206,7 @@ describe('catalogModuleInventory refresh', () => {
     await refresh();
 
     expect(github).not.toHaveBeenCalled();
+    expect(readCluster).not.toHaveBeenCalled();
     expect(cluster).not.toHaveBeenCalled();
   });
 });
