@@ -213,7 +213,7 @@ the pull requests they opened. PR state and CI are read with your own GitHub
 token, so a guest session shows PRs as unknown.
 
 The source is the Git submodule `external/cloud-agents`, pinned to
-`a0d42ca97a38867841eed919c881a5310df87272`; its three plugin directories are Yarn
+`4a5741597e83a93b99472049e514d58de6eb876b`; its six plugin directories are Yarn
 workspaces. No npm publication or vendored source copy is needed. Yarn 4 Git
 workspace packing was tested: upstream's prepack rewrites entry points to `dist`
 but does not build it, leaving archives without executable entry points. Building
@@ -231,15 +231,18 @@ docker build -t backstage:cloud-agents .
 git add external/cloud-agents yarn.lock
 ```
 
-Production uses these additional environment variables. The runner backend URL is
-optional; the other variables are required:
+Production uses these additional environment variables. Only
+`CLOUD_AGENTS_RUNNER_IMAGE` and `CLOUD_AGENTS_ENCRYPTION_KEY` are required.
+`CLOUD_AGENTS_NAMESPACE` defaults to `cloud-agents`; the runner backend URL and
+the assistant key are optional:
 
-| Variable                          | Purpose                                                                                                    |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `CLOUD_AGENTS_NAMESPACE`          | Namespace for Jobs, Pods, and Secrets (`cloud-agents`)                                                     |
-| `CLOUD_AGENTS_RUNNER_IMAGE`       | Runner image tag or digest                                                                                 |
-| `CLOUD_AGENTS_ENCRYPTION_KEY`     | Stable base64-encoded 32-byte credential encryption key                                                    |
-| `CLOUD_AGENTS_RUNNER_BACKEND_URL` | Optional Backstage base URL reachable by runner pods, such as `http://backstage.default.svc.cluster.local` |
+| Variable                          | Purpose                                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `CLOUD_AGENTS_NAMESPACE`          | Namespace for Jobs, Pods, and Secrets (default `cloud-agents`)                                              |
+| `CLOUD_AGENTS_RUNNER_IMAGE`       | Runner image tag or digest                                                                                  |
+| `CLOUD_AGENTS_ENCRYPTION_KEY`     | Stable base64-encoded 32-byte credential encryption key                                                     |
+| `CLOUD_AGENTS_RUNNER_BACKEND_URL` | Optional Backstage base URL reachable by runner pods, such as `http://backstage.default.svc.cluster.local`  |
+| `ASSISTANT_OPENCODE_GO_API_KEY`   | Optional OpenCode Go key for the assistant's chat model; without it each assistant message answers HTTP 503 |
 
 With the runner backend URL set, pods fetch the current GitHub token through
 `/api/cloud-agents/runner/github-token` using a per-run token. The plugin handles
@@ -255,8 +258,15 @@ per-user tokens and does not read the App installation key.
 Kubernetes client configuration follows `KUBECONFIG`, then `~/.kube/config`, then
 in-cluster credentials. Production mounts no kubeconfig and uses ServiceAccount
 `default/backstage`; its namespace-scoped RoleBinding in `cloud-agents` is managed
-by the deployment repository. It needs Jobs create/get/list/watch/patch/delete,
-Pods and Pods/log get/list/watch, and Secrets create/get/delete.
+by the deployment repository. It needs Jobs `create/get/patch/delete`, Pods
+`list`, Pods/log `get`, Events `list`, and Secrets `create`. The exact Role is in
+`external/cloud-agents/README.md` under "Kubernetes requirements".
+
+The image also ships the assistant at `/assistant`, backed by
+`@alaborderie/plugin-assistant-backend`. Its chat model needs an OpenCode Go key
+in `ASSISTANT_OPENCODE_GO_API_KEY`; without one the page loads and each message
+answers HTTP 503. The reasoning tool also needs the `claude` CLI on the image's
+`PATH`. See `external/cloud-agents/docs/ASSISTANT.md`.
 
 ### Local image check against kind
 
