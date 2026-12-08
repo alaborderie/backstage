@@ -33,8 +33,8 @@ UID.
 
 ## Ember routes and responsive UI
 
-For local browser checks, use a runtime-only guest config; never enable guest in
-production config. Start the built image with isolated Postgres and dummy OAuth
+For local browser checks, use a runtime-only guest config;
+`packages/backend/src/config.test.ts` fails if committed config enables guest. Start the built image with isolated Postgres and dummy OAuth
 and cloud-agents values, as in the smoke helper, adding this config at runtime.
 No real agent, kubeconfig, credentials, or Kubernetes calls are needed for UI
 checks. Do not run the real-agent recipe below when only checking UI.
