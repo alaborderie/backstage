@@ -46,10 +46,9 @@ no console errors from app or plugin code. Home must show the greeting, tiles,
 Overnight, Open issues, Pull requests and Cloud agents. The cloud widgets'
 defaultConfig component names are `home-page-widget:cloud-agents/digest` and
 `home-page-widget:cloud-agents/cloud-agents`: upstream uses its extension ID
-because each widget declares no explicit `params.name`. The home grid puts
-Overnight across the top (12 columns, 4 rows); below it, 7-column issues sit
-beside 5-column PRs and agents at compact 12/6/6-row heights, with issues
-spanning both right-hand panels. Loaded lists scroll within their panels.
+because each widget declares no explicit `params.name`. The grid layout lives
+in `page:home` `defaultConfig` in `app-config.yaml`. Loaded lists scroll
+within their panels.
 The catalog now lives at `/catalog`, not `/`.
 
 ## Catalog inventory
