@@ -1,4 +1,6 @@
 import {
+  type ApiConstructor,
+  type ApiType,
   AppsV1Api,
   BatchV1Api,
   CoreV1Api,
@@ -16,8 +18,19 @@ import type {
   WorkloadKind,
 } from './model';
 
-/** Lists only; the reader never writes and never reads Secrets. */
 export type ClusterReader = () => Promise<ClusterSnapshot>;
+
+type ListOnlyWithoutSecrets<Api> = Pick<
+  Api,
+  Exclude<Extract<keyof Api, `list${string}`>, `${string}Secret${string}`>
+>;
+
+function listOnlyClient<Api extends ApiType>(
+  kubeConfig: KubeConfig,
+  api: ApiConstructor<Api>,
+): ListOnlyWithoutSecrets<Api> {
+  return kubeConfig.makeApiClient(api);
+}
 
 function containersOf(template: V1PodTemplateSpec | undefined): V1Container[] {
   return template?.spec?.containers ?? [];
@@ -90,10 +103,10 @@ function toIngressRoute(item: unknown): IngressRoute | undefined {
 }
 
 export function kubernetesClusterReader(kubeConfig: KubeConfig): ClusterReader {
-  const core = kubeConfig.makeApiClient(CoreV1Api);
-  const apps = kubeConfig.makeApiClient(AppsV1Api);
-  const batch = kubeConfig.makeApiClient(BatchV1Api);
-  const custom = kubeConfig.makeApiClient(CustomObjectsApi);
+  const core = listOnlyClient(kubeConfig, CoreV1Api);
+  const apps = listOnlyClient(kubeConfig, AppsV1Api);
+  const batch = listOnlyClient(kubeConfig, BatchV1Api);
+  const custom = listOnlyClient(kubeConfig, CustomObjectsApi);
 
   return async () => {
     const [

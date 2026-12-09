@@ -8,7 +8,7 @@ description: Verify Backstage container startup, frontend serving, and GitHub-on
 ## Launch
 
 Use Docker on the current machine, Node 24 and Corepack for source checks.
-Run `yarn install --immutable`, `yarn tsc`, `yarn lint:all`, and
+Run `yarn install --immutable`, `yarn tsc`, `yarn lint:all`, `yarn prettier:check`, and
 `yarn test --watch=false --runInBand`. Build with
 `docker build -t backstage:proof .`, or pull the shipped artifact with
 `docker pull ghcr.io/alaborderie/backstage:latest`.
@@ -33,8 +33,8 @@ UID.
 
 ## Ember routes and responsive UI
 
-For local browser checks, use a runtime-only guest config; never enable guest in
-production config. Start the built image with isolated Postgres and dummy OAuth
+For local browser checks, use a runtime-only guest config;
+`packages/backend/src/config.test.ts` fails if committed config enables guest. Start the built image with isolated Postgres and dummy OAuth
 and cloud-agents values, as in the smoke helper, adding this config at runtime.
 No real agent, kubeconfig, credentials, or Kubernetes calls are needed for UI
 checks. Do not run the real-agent recipe below when only checking UI.
@@ -43,11 +43,12 @@ Choose Guest, then inspect `/` (home), `/catalog`, `/cloud-agents`,
 `/cloud-agents/new`, and `/cloud-agents/settings` at widths 1440px and 390px.
 Require `body[data-theme-name="ember"]`, no horizontal document overflow, and
 no console errors from app or plugin code. Home must show the greeting, tiles,
-Open issues, Pull requests and Cloud agents. The cloud widget's defaultConfig
-component name is `home-page-widget:cloud-agents/cloud-agents`: upstream uses
-its extension ID because the widget declares no explicit `params.name`.
-The home grid uses compact 12/6/6-row heights for issues/PRs/agents, with issues
-spanning both right-hand panels. Loaded lists scroll within their panels.
+Overnight, Open issues, Pull requests and Cloud agents. The cloud widgets'
+defaultConfig component names are `home-page-widget:cloud-agents/digest` and
+`home-page-widget:cloud-agents/cloud-agents`: upstream uses its extension ID
+because each widget declares no explicit `params.name`. The grid layout lives
+in `page:home` `defaultConfig` in `app-config.yaml`. Loaded lists scroll
+within their panels.
 The catalog now lives at `/catalog`, not `/`.
 
 ## Catalog inventory

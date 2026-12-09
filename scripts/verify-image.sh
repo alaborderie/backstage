@@ -55,7 +55,7 @@ test "$status" = 403
 grep -q 'not an active hub run' "$evidence/hub-signed.json"
 status=$(curl -sS -o "$evidence/actions.json" -w '%{http_code}' -H "Authorization: Bearer $hub_token" "$base/api/cloud-agents/.backstage/actions/v1/actions")
 test "$status" = 200
-test "$(grep -o '"id":"cloud-agents:[a-z-]*"' "$evidence/actions.json" | wc -l)" = 6
+test "$(grep -o '"id":"cloud-agents:[a-z-]*"' "$evidence/actions.json" | wc -l)" = 7
 test "$(docker exec "$prefix-app" id -u)" != 0
 docker exec "$prefix-app" claude --version | tee "$evidence/claude-version.txt" | grep -q 'Claude Code'
-echo 'PASS: ready, frontend served, guest absent, runner rejects missing run token, GitHub redirects, hub run tokens reach the six cloud-agents actions, non-root, Claude Code CLI runs'
+echo 'PASS: ready, frontend served, guest absent, runner rejects missing run token, GitHub redirects, hub run tokens reach the seven cloud-agents actions, non-root, Claude Code CLI runs'

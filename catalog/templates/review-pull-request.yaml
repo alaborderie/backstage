@@ -1,0 +1,70 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: review-pull-request
+  title: Review a pull request
+  description: Start a read-only cloud agent that publishes a review (approves when it has nothing to raise)
+  tags:
+    - cloud-agents
+spec:
+  owner: user:default/alaborderie
+  type: cloud-agent
+  parameters:
+    - title: Pull request
+      required:
+        - prUrl
+      properties:
+        prUrl:
+          title: Pull request URL
+          type: string
+          description: Full URL of the GitHub pull request to review
+          pattern: '^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$'
+          ui:autofocus: true
+        tier:
+          title: Agent tier
+          type: string
+          enum:
+            - flash
+            - sol
+            - opus
+          default: flash
+          enumNames:
+            - 'Cheap: flash (OpenCode DeepSeek)'
+            - 'Standard: sol (Codex)'
+            - 'Strong: opus (Claude)'
+  steps:
+    - id: agent
+      name: Start the agent
+      action: cloud-agents:create-agent
+      input:
+        repo: ${{ parameters.prUrl.split('/')[3] }}/${{ parameters.prUrl.split('/')[4] }}
+        tier: ${{ parameters.tier }}
+        title: Review ${{ parameters.prUrl.split('/')[3] }}/${{ parameters.prUrl.split('/')[4] }}#${{ parameters.prUrl.split('/')[6] }}
+        prompt: |
+          You are reviewing a GitHub pull request. This review is read-only: you must not change the repository or the pull request.
+
+          Pull request: ${{ parameters.prUrl }}
+
+          Never commit, push, merge or close the pull request, and never check out the pull request in your own work directory. Never leave a pending review: every review you create must be submitted with an `event`.
+
+          1. Read the pull request and its discussion with `gh pr view ${{ parameters.prUrl }} --comments`.
+          2. Read the diff with `gh pr diff ${{ parameters.prUrl }}`.
+          3. Get the pull request head without touching your own work directory:
+             git fetch origin pull/${{ parameters.prUrl.split('/')[6] }}/head
+             git worktree add --detach /tmp/pr-review FETCH_HEAD
+             If /tmp/pr-review already exists, remove it first.
+          4. In /tmp/pr-review, read AGENTS.md, CLAUDE.md, README.md and CONTRIBUTING.md if present, then run the repository's documented checks.
+          5. Publish the review in one call. Write /tmp/pr-review.json with:
+             - `body`: a summary of what the pull request does, and the checks you ran with their results;
+             - `comments`: the inline findings, each with `path`, `line`, `side: "RIGHT"` and a `body` that starts with a severity, `blocking:`, `should fix:` or `nit:`;
+             - `event`: `REQUEST_CHANGES` when any finding is `blocking:`, `COMMENT` when there are only `should fix:` or `nit:` findings, or `APPROVE` when there is nothing to raise and the checks pass. For `APPROVE`, leave `comments` empty and start `body` with `LGTM:` followed by the checks you ran.
+             Then run:
+             gh api --method POST repos/${{ parameters.prUrl.split('/')[3] }}/${{ parameters.prUrl.split('/')[4] }}/pulls/${{ parameters.prUrl.split('/')[6] }}/reviews --input /tmp/pr-review.json
+          6. Fallback when GitHub refuses the review with HTTP 422. GitHub refuses `APPROVE` and `REQUEST_CHANGES` on a pull request its token's user authored (for example "Can not approve your own pull request"). Then set `event` to `COMMENT`, keep the same `comments`, and post again with `body` prefixed by one line saying GitHub refused the approval or change request and which one you intended; for an intended `APPROVE` that line is `Nothing to raise (LGTM).`. If GitHub refuses an inline comment because its `line` is not part of the diff (a 422 about `line` or `position`), move that finding into `body` and post again. Retry at most twice; if it still fails, delete any pending review you created with `gh api --method DELETE repos/${{ parameters.prUrl.split('/')[3] }}/${{ parameters.prUrl.split('/')[4] }}/pulls/${{ parameters.prUrl.split('/')[6] }}/reviews/<id>`, then end with the error and do not leave a pending review.
+          7. End with a short summary message: the checks you ran and their results, the event GitHub accepted (`APPROVE`, `COMMENT` or `REQUEST_CHANGES`), whether a fallback happened, and the review URL (`html_url` of the response).
+  output:
+    links:
+      - title: Open the agent
+        url: /cloud-agents/agents/${{ steps.agent.output.agent.id }}
+      - title: Open the pull request
+        url: ${{ parameters.prUrl }}

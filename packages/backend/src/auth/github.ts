@@ -11,13 +11,15 @@ import {
   GithubProfile,
 } from '@backstage/plugin-auth-backend-module-github-provider';
 
+export const OWNER_ENTITY_REF = 'user:default/alaborderie';
+
 export const githubSignInResolver: SignInResolver<
   OAuthAuthenticatorResult<GithubProfile>
 > = async (info, ctx) => {
   if (info.result.fullProfile.username?.toLowerCase() !== 'alaborderie') {
     throw new NotAllowedError('Only alaborderie may sign in');
   }
-  return ctx.signInWithCatalogUser({ entityRef: 'user:default/alaborderie' });
+  return ctx.signInWithCatalogUser({ entityRef: OWNER_ENTITY_REF });
 };
 
 export default createBackendModule({
