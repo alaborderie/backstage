@@ -41,7 +41,8 @@ It saves readiness, auth responses, frontend HTML, and logs in a printed
 
 Pushes to `main` build and smoke-test the container in GitHub Actions, then publish
 `ghcr.io/alaborderie/backstage:<full-commit-sha>` and `:latest`. PRs run TypeScript,
-lint, and tests. The image runs as the non-root `node` user on port 7007. Route
+lint, and tests, plus the same image build and smoke test without the publish. The
+image runs as the non-root `node` user on port 7007. Route
 HTTPS to this port through Traefik. Probe `/.backstage/health/v1/readiness`.
 
 The production public URL is https://backstage.antoinelaborderie.com. Configure
