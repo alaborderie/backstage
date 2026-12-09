@@ -19,4 +19,5 @@ jobs:
       - run: yarn install --immutable
       - run: yarn tsc
       - run: yarn lint:all
+      - run: yarn prettier:check
       - run: yarn test --watch=false --runInBand
