@@ -18,10 +18,6 @@ import { octokitRepositories, readRepositories } from './github';
 import type { Repository } from './model';
 import { readSettings } from './settings';
 
-/**
- * Each provider replaces its whole entity set, and only after a successful
- * read, so a failed read leaves the last good entities in the catalog.
- */
 class SnapshotProvider implements EntityProvider {
   #connect!: (connection: EntityProviderConnection) => void;
   readonly #connection = new Promise<EntityProviderConnection>(resolve => {
