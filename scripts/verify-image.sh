@@ -61,3 +61,8 @@ test "$(grep -o '"id":"cloud-agents:[a-z-]*"' "$evidence/actions.json" | wc -l)"
 test "$(docker exec "$prefix-app" id -u)" != 0
 docker exec "$prefix-app" claude --version | tee "$evidence/claude-version.txt" | grep -q 'Claude Code'
 echo 'PASS: ready, frontend served, guest absent, runner rejects missing run token, GitHub redirects, hub run tokens reach the seven cloud-agents actions, non-root, Claude Code CLI runs'
+curl -fsS "$base/.well-known/oauth-protected-resource/api/mcp-actions/v1/agents" > "$evidence/mcp-resource.json"
+grep -q '/api/mcp-actions/v1/agents' "$evidence/mcp-resource.json"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/mcp-actions/v1/agents")
+test "$status" = 401
+echo 'PASS: agents MCP advertises OAuth and rejects anonymous requests'

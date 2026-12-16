@@ -75,8 +75,7 @@ Open Cyber in the Ember sidebar (More on mobile) at `/cyber`. Only the catalog
 owner can read `GET /api/cyber/overview?v=2`. Already-open older tabs use the
 unversioned endpoint, which returns only Trivy and Betterleaks individual runs.
 The backend uses the existing GitHub App installation to request Actions read access scoped to the private
-`alaborderie/cyber-lab` repository. The page needs no user GitHub token. The
-plugin makes no requests until the owner opens it.
+`alaborderie/cyber-lab` repository. The page needs no user GitHub token. The report reader fetches data only on demand.
 
 The API returns one history per scanner. Each history has a scanner name,
 a list of runs and an optional `unavailable` flag. Each run has an Actions ID,
@@ -108,6 +107,51 @@ contains the repository, revision and one UTC timestamp plus five counters
 failure. The view marks results stale after eight days. Detailed batch reports
 stay on Jarvis. Missing or invalid batch artifacts do not replace individual
 results with zeroes.
+
+## Agent access over MCP
+
+Connect a recent Claude Code, Codex or OpenCode client to the Streamable HTTP
+endpoint below. Complete the GitHub sign-in and approve access in Backstage.
+The server uses OAuth client metadata and loopback callbacks with PKCE.
+There is no shared service token. A headless agent needs a previously
+authorized user session. Sign in again when it expires.
+
+```sh
+url=https://backstage.antoinelaborderie.com/api/mcp-actions/v1/agents
+claude mcp add --transport http backstage "$url"
+codex mcp add backstage --url "$url"
+codex mcp login backstage
+```
+
+For Claude Code, use `/mcp` to authenticate. For OpenCode, add this entry to
+the `mcp` object and run `opencode mcp auth backstage`.
+
+```json
+{
+  "backstage": {
+    "type": "remote",
+    "url": "https://backstage.antoinelaborderie.com/api/mcp-actions/v1/agents"
+  }
+}
+```
+
+- `cyber.get-overview` reads the same owner-only projection as
+  `GET /api/cyber/overview?v=2`. Try
+  `{"repository":"alaborderie/backstage","scanner":"trivy"}` for weekly
+  counts or `{"scope":"individual","scanner":"opengrep"}` for recent
+  individual reports. Use `offset` and `limit` (default 10, maximum 25)
+  per scanner. Check `unavailable`, `stale` and `status` before using counts.
+  The weekly view has no per-finding details.
+- Look up templates with `catalog.query-catalog-entities` and
+  `catalog.get-catalog-entity`. Check parameters and effects before using
+  `scaffolder.execute-template` with `templateRef` and `values`. This creates a real
+  task and may launch an agent that writes to GitHub. Track it with
+  `scaffolder.list-scaffolder-tasks` and `scaffolder.get-scaffolder-task-logs`.
+
+The named endpoint lists read-only actions plus template execution. It is
+a discovery filter. The stock `/api/mcp-actions/v1` endpoint still exposes the
+full registry, and OAuth grants the signed-in user's permissions. Only approve
+trusted clients. Hub-run credentials stay limited to Cloud Agents.
 
 ## Catalog inventory
 

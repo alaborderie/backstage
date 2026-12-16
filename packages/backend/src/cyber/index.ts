@@ -2,6 +2,8 @@ import {
   coreServices,
   createBackendPlugin,
 } from '@backstage/backend-plugin-api';
+import { actionsRegistryServiceRef } from '@backstage/backend-plugin-api/alpha';
+import { registerCyberActions } from './actions';
 import { NotAllowedError } from '@backstage/errors';
 import Router from 'express-promise-router';
 import { OWNER_ENTITY_REF } from '../auth/github';
@@ -13,11 +15,13 @@ export default createBackendPlugin({
     reg.registerInit({
       deps: {
         config: coreServices.rootConfig,
+        auth: coreServices.auth,
+        registry: actionsRegistryServiceRef,
         scheduler: coreServices.scheduler,
         httpRouter: coreServices.httpRouter,
         httpAuth: coreServices.httpAuth,
       },
-      async init({ config, httpRouter, httpAuth, scheduler }) {
+      async init({ config, auth, registry, httpRouter, httpAuth, scheduler }) {
         if (config.getOptionalBoolean('cyber.weeklyScan')) {
           await scheduler.scheduleTask({
             id: 'personal-repository-scan',
@@ -37,7 +41,20 @@ export default createBackendPlugin({
         let cache:
           | { until: number; data: ReturnType<typeof overview> }
           | undefined;
-        router.use(async (req, res, next) => {
+        async function read() {
+          if (!cache || cache.until <= Date.now()) {
+            cache = { until: Date.now() + 120_000, data: overview(config) };
+          }
+          const current = cache;
+          try {
+            return await current.data;
+          } catch (error) {
+            if (cache === current) cache = undefined;
+            throw error;
+          }
+        }
+        registerCyberActions(registry, auth, read);
+        router.use(['/scan', '/overview'], async (req, res, next) => {
           res.set('Cache-Control', 'private, no-store');
           const { principal } = await httpAuth.credentials(req, {
             allow: ['user'],
@@ -56,10 +73,7 @@ export default createBackendPlugin({
         });
         router.get('/overview', async (req, res) => {
           try {
-            if (!cache || cache.until <= Date.now()) {
-              cache = { until: Date.now() + 120_000, data: overview(config) };
-            }
-            const rows = await cache.data;
+            const rows = await read();
             // Already-open tabs poll the unversioned route and cannot render new tools.
             res.json(
               req.query.v === '2'
@@ -73,7 +87,6 @@ export default createBackendPlugin({
                     .map(({ portfolio: _portfolio, ...row }) => row),
             );
           } catch {
-            cache = undefined;
             res.status(503).json({ error: 'Cyber reports unavailable' });
           }
         });
