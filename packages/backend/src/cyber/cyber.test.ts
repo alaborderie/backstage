@@ -8,7 +8,7 @@ import JSZip from 'jszip';
 import request from 'supertest';
 import { overview } from './github';
 import cyber from './index';
-import { projectReport, unpack } from './report';
+import { projectPortfolio, projectReport, unpack } from './report';
 
 jest.mock('universal-github-app-jwt', () => ({
   githubAppJwt: async () => ({ token: 'app' }),
@@ -77,9 +77,9 @@ it('serves the owner a cached empty overview without sharing it with guests', as
     .mockResolvedValueOnce(Response.json({ id: 42 }))
     .mockResolvedValueOnce(Response.json({ token: 'installation' }))
     .mockResolvedValueOnce(Response.json({ workflows: [] }));
-  const get = (user: string) =>
+  const get = (user: string, version = '?v=2') =>
     request(server)
-      .get('/api/cyber/overview')
+      .get(`/api/cyber/overview${version}`)
       .set(
         'Authorization',
         mockCredentials.user.header(`user:default/${user}`),
@@ -87,13 +87,17 @@ it('serves the owner a cached empty overview without sharing it with guests', as
   const result = await get('alaborderie');
   expect(result.status).toBe(200);
   expect(result.body).toEqual(
-    ['trivy', 'checkmarx', 'betterleaks'].map(scanner => ({
+    ['trivy', 'opengrep', 'betterleaks'].map(scanner => ({
       scanner,
       runs: [],
     })),
   );
   expect((await get('guest')).status).toBe(403);
   expect((await get('alaborderie')).status).toBe(200);
+  expect((await get('alaborderie', '')).body).toEqual([
+    { scanner: 'trivy', runs: [] },
+    { scanner: 'betterleaks', runs: [] },
+  ]);
   expect(call).toHaveBeenCalledTimes(3);
 });
 
@@ -132,7 +136,7 @@ it('limits the installation grant, trusts matching main runs only and strips pri
         return Response.json({
           workflows: [
             { id: 1, path: '.github/workflows/trivy.yml' },
-            { id: 2, path: '.github/workflows/checkmarx.yml' },
+            { id: 2, path: '.github/workflows/opengrep.yml' },
           ],
         });
       if (path.endsWith('/1/runs'))
@@ -212,7 +216,7 @@ it('rejects invalid archives, extra entries and oversized inflation', async () =
 it('rejects foreign, malformed and mismatched reports', () => {
   for (const change of [
     { repository: 'other/example' },
-    { scanner: 'checkmarx' },
+    { scanner: 'opengrep' },
     { extra: 'field' },
     { scannedAt: 'invalid' },
     { commit: 'main' },
@@ -252,3 +256,96 @@ it('separates failed scans, zero results and capped high-priority details', () =
   expect(result.findings?.[0]?.rule).toBe('CVE-2025-1234');
   expect(result.findings?.[0]?.path).toBeUndefined();
 });
+
+it('projects only bounded owner totals and preserves unknown scan status', () => {
+  const values = [sample.scannedAt, [1, 2, 3, 4, 5]];
+  const row = {
+    repository: sample.repository,
+    commit: sample.commit,
+    opengrep: values,
+    trivy: values,
+    betterleaks: [sample.scannedAt, null],
+  };
+  const batch = projectPortfolio([row], 415);
+  expect(batch('opengrep')[0]).toMatchObject({
+    status: 'success',
+    counts: { critical: 1, unknown: 5 },
+  });
+  expect(batch('betterleaks')[0]).toMatchObject({ status: 'error' });
+  expect(batch('betterleaks')[0]).not.toHaveProperty('counts');
+  for (const rows of [
+    [row, row],
+    [{ ...row, raw: 'private' }],
+    [{ ...row, repository: 'org/repo' }],
+    [{ ...row, trivy: [sample.scannedAt, [-1, 0, 0, 0, 0]] }],
+  ]) {
+    expect(() => projectPortfolio(rows, 415)).toThrow();
+  }
+});
+
+it.each(['success', 'failure', 'expired', 'missing', 'push'])(
+  'loads only a successful personal dispatch (%s)',
+  async scenario => {
+    const value = [sample.scannedAt, [1, 2, 3, 4, 5]];
+    const bytes = await archive(
+      new JSZip().file(
+        'report.json',
+        JSON.stringify([
+          {
+            repository: sample.repository,
+            commit: sample.commit,
+            trivy: value,
+            opengrep: value,
+            betterleaks: value,
+          },
+        ]),
+      ),
+    );
+    const run = {
+      id: 42,
+      event: scenario === 'push' ? 'push' : 'workflow_dispatch',
+      head_branch: 'main',
+      head_repository: { full_name: 'alaborderie/cyber-lab' },
+      created_at: sample.scannedAt,
+      status: 'completed',
+      conclusion: scenario === 'failure' ? 'failure' : 'success',
+    };
+    const file = {
+      id: 8,
+      name: 'cyber-lab-portfolio',
+      expired: scenario === 'expired',
+      size_in_bytes: bytes.length,
+      workflow_run: { id: 42 },
+    };
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ id: 42 }))
+      .mockResolvedValueOnce(Response.json({ token: 'test' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          workflows: [{ id: 7, path: '.github/workflows/portfolio.yml' }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ workflow_runs: [run] }))
+      .mockResolvedValueOnce(
+        Response.json({ artifacts: scenario === 'missing' ? [] : [file] }),
+      )
+      .mockResolvedValueOnce(
+        Response.redirect('https://example.blob.core.windows.net/report', 302),
+      )
+      .mockResolvedValueOnce(new Response(new Uint8Array(bytes)));
+    const rows = await overview(config);
+    const success = scenario === 'success';
+    const expected = expect.objectContaining({
+      id: 42,
+      status: 'success',
+      repository: sample.repository,
+    });
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.portfolio).toEqual(success ? [expected] : null);
+      expect(row.runs).toEqual([]);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(success ? 7 : 5);
+  },
+);

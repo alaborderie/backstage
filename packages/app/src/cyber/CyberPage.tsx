@@ -8,7 +8,7 @@ import styles from './CyberPage.module.css';
 
 const tools = {
   trivy: { name: 'Trivy', action: 'Review the dependency or configuration' },
-  checkmarx: { name: 'Checkmarx', action: 'Review the flagged code' },
+  opengrep: { name: 'Opengrep', action: 'Review the flagged code' },
   betterleaks: {
     name: 'Betterleaks',
     action: 'Verify the credential and revoke it if exposed',
@@ -37,6 +37,7 @@ interface Run {
 export interface History {
   scanner: Scanner;
   runs: Run[];
+  portfolio?: Run[] | null;
   unavailable?: boolean;
 }
 
@@ -57,6 +58,7 @@ const labels = {
   stale: 'Stale · over 8 days',
   empty: 'No data',
   unavailable: 'GitHub unavailable',
+  summaryUnavailable: 'Summary unavailable',
 };
 
 function total(run: Run) {
@@ -103,17 +105,31 @@ function Source({ run, finding }: { run: Run; finding: Finding }) {
   );
 }
 
-export function Dashboard({ data }: { data: History[] }) {
+export function Dashboard({ data: response }: { data: History[] }) {
+  const data = response.filter(h =>
+    Object.prototype.hasOwnProperty.call(tools, h.scanner),
+  );
+  const [individual, setIndividual] = useState(false);
+  const batch = data.some(h => h.portfolio !== undefined);
+  const portfolio = batch && !individual;
+  const histories = portfolio
+    ? data.map(h => ({
+        scanner: h.scanner,
+        runs: h.portfolio ?? [],
+        unavailable: h.portfolio === null,
+      }))
+    : data;
   const [repository, setRepository] = useState('');
-  const [tool, setTool] = useState('');
+  const [selection, setTool] = useState('');
+  const tool = data.some(h => h.scanner === selection) ? selection : '';
   const repos = [
     ...new Set(
-      data.flatMap(h =>
+      histories.flatMap(h =>
         h.runs.flatMap(r => (r.repository ? [r.repository] : [])),
       ),
     ),
   ].sort();
-  const selected = data
+  const selected = histories
     .filter(h => !tool || h.scanner === tool)
     .map(h => ({
       ...h,
@@ -140,6 +156,25 @@ export function Dashboard({ data }: { data: History[] }) {
 
   return (
     <>
+      {data.length !== response.length && (
+        <p role="alert">
+          Some scanners are unavailable. Reload the page to update the
+          dashboard.
+        </p>
+      )}
+      {batch && (
+        <div className={styles.row}>
+          <h2>{portfolio ? 'Personal repositories' : 'Individual scans'}</h2>
+          <button
+            onClick={() => {
+              setIndividual(!individual);
+              setRepository('');
+            }}
+          >
+            {portfolio ? 'View individual scans' : 'View personal repositories'}
+          </button>
+        </div>
+      )}
       <div className={styles.filters}>
         <label>
           Repository
@@ -170,8 +205,43 @@ export function Dashboard({ data }: { data: History[] }) {
       </div>
       <div className={styles.grid}>
         {selected.map(h => {
+          if (portfolio && !repository && h.runs.length) {
+            const valid = h.runs.filter(r => status(r) === 'success');
+            const alertsCount = valid.reduce(
+              (sum, r) => sum + (total(r) ?? 0),
+              0,
+            );
+            return (
+              <article key={h.scanner}>
+                <div className={styles.row}>
+                  <strong>{tools[h.scanner].name}</strong>
+                  <span
+                    data-state={
+                      valid.length === h.runs.length ? 'success' : 'missing'
+                    }
+                  >
+                    {valid.length} / {h.runs.length} recent
+                  </span>
+                </div>
+                <div>
+                  {valid.length
+                    ? `${alertsCount} ${alertsCount === 1 ? 'alert' : 'alerts'}`
+                    : 'No recent results'}
+                </div>
+                <small>
+                  Latest batch ·{' '}
+                  {timestamp(
+                    h.runs.reduce((a, b) =>
+                      Date.parse(a.scannedAt) > Date.parse(b.scannedAt) ? a : b,
+                    ),
+                  )}
+                </small>
+              </article>
+            );
+          }
           const run = h.runs[0];
-          const fallback = h.unavailable ? 'unavailable' : 'empty';
+          const unavailable = portfolio ? 'summaryUnavailable' : 'unavailable';
+          const fallback = h.unavailable ? unavailable : 'empty';
           const state = run ? status(run) : fallback;
           return (
             <article key={h.scanner}>
@@ -211,7 +281,7 @@ export function Dashboard({ data }: { data: History[] }) {
               </div>
             ))}
           </div>
-          {count > alerts.length && (
+          {!portfolio && count > alerts.length && (
             <p>Showing up to 100 highest-severity findings per analysis.</p>
           )}
           <div className={styles.panel}>
@@ -235,14 +305,29 @@ export function Dashboard({ data }: { data: History[] }) {
           </div>
         </>
       )}
-      <h2>Run history</h2>
-      <p>
-        Up to eight runs per scanner. Runs with an unknown target stay visible
-        for every repository.
-      </p>
+      <h2>{portfolio ? 'Results by repository' : 'Run history'}</h2>
+      {portfolio ? (
+        <p>
+          Latest batch, sorted by alert count. Only totals are shared. Detailed
+          reports stay on Jarvis.
+        </p>
+      ) : (
+        <p>
+          Up to eight runs per scanner. Runs with an unknown target stay visible
+          for every repository.
+        </p>
+      )}
       <div className={styles.panel}>
-        {history.map(({ scanner, run }) => (
-          <div className={styles.entry} key={run.id}>
+        {(portfolio
+          ? [...history].sort(
+              (a, b) => (total(b.run) ?? -1) - (total(a.run) ?? -1),
+            )
+          : history
+        ).map(({ scanner, run }) => (
+          <div
+            className={styles.entry}
+            key={`${scanner}-${run.id}-${run.repository}`}
+          >
             <a
               target="_blank"
               rel="noopener noreferrer"
@@ -281,7 +366,7 @@ export function CyberPage() {
     async function load() {
       try {
         const base = await discovery.getBaseUrl('cyber');
-        const res = await client.fetch(`${base}/overview`, {
+        const res = await client.fetch(`${base}/overview?v=2`, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error();

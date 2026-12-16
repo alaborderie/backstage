@@ -19,7 +19,7 @@ const finding = {
 };
 const sample = {
   schemaVersion: 1,
-  scanner: 'checkmarx',
+  scanner: 'opengrep',
   repository,
   commit,
   scannedAt: '2026-01-02T00:00:00Z',
@@ -67,7 +67,7 @@ it.each([
     const files = (scenario === 'rerun' ? [30, 20, 21, 10] : [30, 21, 10]).map(
       id => ({
         id,
-        name: 'cyber-lab-checkmarx',
+        name: 'cyber-lab-opengrep',
         expired: scenario === 'expired' && id === 30,
         size_in_bytes: 512,
         workflow_run: { id: Math.floor(id / 10) },
@@ -81,7 +81,7 @@ it.each([
         return Response.json({ token: 'test' });
       if (path.endsWith('/workflows'))
         return Response.json({
-          workflows: [{ id: 1, path: '.github/workflows/checkmarx.yml' }],
+          workflows: [{ id: 1, path: '.github/workflows/opengrep.yml' }],
         });
       if (path.endsWith('/runs')) return Response.json({ workflow_runs: runs });
       if (path.endsWith('/artifacts'))

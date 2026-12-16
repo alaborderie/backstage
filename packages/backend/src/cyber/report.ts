@@ -4,7 +4,7 @@ import { crc32 } from 'node:zlib';
 import { fromBuffer, type Entry } from 'yauzl';
 import { z } from 'zod';
 
-export const scanners = ['trivy', 'checkmarx', 'betterleaks'] as const;
+export const scanners = ['trivy', 'opengrep', 'betterleaks'] as const;
 export type Scanner = (typeof scanners)[number];
 const severities = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
 
@@ -131,4 +131,45 @@ export function projectReport(input: unknown, scanner: Scanner) {
     counts,
     findings,
   };
+}
+
+const aggregate = z.tuple([
+  report.shape.scannedAt,
+  z.array(z.int().min(0).max(10_000_000)).length(severities.length).nullable(),
+]);
+const portfolio = z
+  .array(
+    z.strictObject({
+      repository: report.shape.repository,
+      commit: report.shape.commit,
+      trivy: aggregate,
+      opengrep: aggregate,
+      betterleaks: aggregate,
+    }),
+  )
+  .min(1)
+  .max(500);
+
+export function projectPortfolio(input: unknown, id: number) {
+  const rows = portfolio.parse(input);
+  if (new Set(rows.map(r => r.repository.toLowerCase())).size !== rows.length)
+    throw new Error('Duplicate repository');
+  return (scanner: Scanner) =>
+    rows.map(row => {
+      const [scannedAt, counts] = row[scanner];
+      const base = {
+        id,
+        repository: row.repository,
+        commit: row.commit,
+        scannedAt,
+      };
+      if (!counts) return { ...base, status: 'error' };
+      return {
+        ...base,
+        status: 'success',
+        counts: Object.fromEntries(
+          severities.map((level, i) => [level, counts[i]]),
+        ),
+      };
+    });
 }

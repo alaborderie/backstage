@@ -72,8 +72,9 @@ GitHub usernames can be renamed; review this allowlist if ownership changes.
 ## Cyber
 
 Open Cyber in the Ember sidebar (More on mobile) at `/cyber`. Only the catalog
-owner can read `GET /api/cyber/overview`. The backend uses the existing GitHub
-App installation to request Actions read access scoped to the private
+owner can read `GET /api/cyber/overview?v=2`. Already-open older tabs use the
+unversioned endpoint, which returns only Trivy and Betterleaks individual runs.
+The backend uses the existing GitHub App installation to request Actions read access scoped to the private
 `alaborderie/cyber-lab` repository. The page needs no user GitHub token. The
 plugin makes no requests until the owner opens it.
 
@@ -87,7 +88,7 @@ Anonymous requests receive 401, other users 403 and collection failures 503.
 The backend caches the projected response for two minutes in memory. An open
 page refreshes every three minutes.
 
-For Trivy, Checkmarx and Betterleaks, the reader selects up to eight trusted
+For Trivy, Opengrep and Betterleaks, the reader selects up to eight trusted
 main-branch runs from the latest 30 and matches each run against the latest
 100 named artifacts. It accepts a single `report.json` in the v1 format from
 the corresponding workflow, with limits of 2 MiB compressed and 4 MiB expanded.
@@ -96,6 +97,17 @@ A run without a known target blocks older results for that scanner from the
 summary. Reports older than eight days stay in history. This allows one day of
 slack for weekly scans. A zero applies only to the recent successful scans in
 the selected scope.
+
+### Personal repository coverage
+
+The owner-only overview also reads the latest trusted dispatch of
+`portfolio.yml` in the same private repository. This separate view covers
+personal repositories without counting individual workflows twice. A row
+contains the repository, revision and one UTC timestamp plus five counters
+(critical, high, medium, low, unknown) per scanner. A null count array indicates
+failure. The view marks results stale after eight days. Detailed batch reports
+stay on Jarvis. Missing or invalid batch artifacts do not replace individual
+results with zeroes.
 
 ## Catalog inventory
 
