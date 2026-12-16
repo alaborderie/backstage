@@ -51,6 +51,16 @@ in `page:home` `defaultConfig` in `app-config.yaml`. Loaded lists scroll
 within their panels.
 The catalog now lives at `/catalog`, not `/`.
 
+## Cyber
+
+Run `yarn test --watch=false --runInBand cyber`. The image smoke test checks
+that anonymous requests to `/api/cyber/overview` return 401. With dummy App
+settings and a runtime-only guest other than the owner, open `/cyber` and
+require a 403 from that endpoint. Intercept the request with synthetic
+histories in the local test client, choose Retry and check the sidebar entry,
+repository and scanner filters, totals and history at the widths above. Keep
+real artifacts, credentials and GitHub responses out of browser tests.
+
 ## Catalog inventory
 
 Requires Docker, kubectl access to the k3s cluster, and Python 3. Start the

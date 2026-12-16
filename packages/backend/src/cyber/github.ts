@@ -1,0 +1,209 @@
+import type { Config } from '@backstage/config';
+import { githubAppJwt } from 'universal-github-app-jwt';
+import { z } from 'zod';
+import { projectReport, scanners, type Scanner, unpack } from './report';
+
+const api = 'https://api.github.com';
+const repo = '/repos/alaborderie/cyber-lab';
+const id = z.int().positive();
+const workflow = z.object({ id, path: z.string() });
+const run = z.object({
+  id,
+  created_at: z.iso.datetime(),
+  event: z.string(),
+  status: z.string(),
+  conclusion: z.string().nullable(),
+  head_branch: z.string().nullable(),
+  head_repository: z.object({ full_name: z.string() }).nullable(),
+});
+const artifact = z.object({
+  id,
+  name: z.string(),
+  expired: z.boolean(),
+  size_in_bytes: z.int().nonnegative(),
+  workflow_run: z.object({ id }).nullable(),
+});
+const maxBytes = 2 * 1024 * 1024;
+
+function request(token: string, path: string, body?: object) {
+  return fetch(api + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      ...(body && { 'Content-Type': 'application/json' }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
+    redirect: 'manual',
+    signal: AbortSignal.timeout(8000),
+  });
+}
+
+async function json(
+  token: string,
+  path: string,
+  body?: object,
+): Promise<unknown> {
+  const response = await request(token, path, body);
+  if (!response.ok) throw new Error('GitHub unavailable');
+  return response.json();
+}
+
+async function installationToken(config: Config) {
+  const app = config
+    .getOptionalConfigArray('integrations.github')
+    ?.find(item => item.getString('host') === 'github.com')
+    ?.getOptionalConfigArray('apps')?.[0];
+  if (!app) throw new Error('Missing GitHub App');
+  const jwt = await githubAppJwt({
+    id: app.getString('appId'),
+    privateKey: app.getString('privateKey'),
+  });
+  const installation = z
+    .object({ id })
+    .parse(await json(jwt.token, `${repo}/installation`));
+  const result = await json(
+    jwt.token,
+    `/app/installations/${installation.id}/access_tokens`,
+    {
+      repositories: ['cyber-lab'],
+      permissions: { actions: 'read' },
+    },
+  );
+  return z.object({ token: z.string().min(1) }).parse(result).token;
+}
+
+async function download(token: string, artifactId: number) {
+  const redirect = await request(
+    token,
+    `${repo}/actions/artifacts/${artifactId}/zip`,
+  );
+  if (redirect.status !== 302) throw new Error('Download unavailable');
+  const target = new URL(redirect.headers.get('location') ?? '');
+  if (
+    target.protocol !== 'https:' ||
+    target.port ||
+    target.username ||
+    target.password ||
+    ![
+      '.blob.core.windows.net',
+      '.actions.githubusercontent.com',
+      '.githubusercontent.com',
+    ].some(domain => target.hostname.endsWith(domain))
+  ) {
+    throw new Error('Unexpected artifact host');
+  }
+  // The signed URL is private and receives no GitHub credentials.
+  const response = await fetch(target, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok || !response.body) throw new Error('Download failed');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error('Archive too large');
+    chunks.push(chunk);
+  }
+  return unpack(Buffer.concat(chunks));
+}
+
+async function scan(
+  token: string,
+  scanner: Scanner,
+  item: z.infer<typeof run>,
+  artifacts: z.infer<typeof artifact>[],
+) {
+  const base = { id: item.id, scannedAt: item.created_at };
+  if (item.status !== 'completed') return { ...base, status: 'running' };
+  const matches = artifacts.filter(
+    a => a.workflow_run?.id === item.id && a.name === `cyber-lab-${scanner}`,
+  );
+  const file = matches[0];
+  const failed = item.conclusion !== 'success';
+  if (!file) return { ...base, status: failed ? 'error' : 'missing' };
+  if (file.expired) return { ...base, status: failed ? 'error' : 'expired' };
+  if (matches.length !== 1 || file.size_in_bytes > maxBytes)
+    return { ...base, status: 'error' };
+  try {
+    const result = projectReport(await download(token, file.id), scanner);
+    if (failed)
+      return {
+        id: item.id,
+        repository: result.repository,
+        scannedAt: result.scannedAt,
+        status: 'error',
+      };
+    return { ...base, ...result };
+  } catch {
+    // Parsing/HTTP errors can contain private payloads or signed URLs.
+    return { ...base, status: 'error' };
+  }
+}
+
+async function history(token: string, scanner: Scanner, workflowId: number) {
+  const name = `cyber-lab-${scanner}`;
+  const [runs, files] = await Promise.all([
+    json(
+      token,
+      `${repo}/actions/workflows/${workflowId}/runs?branch=main&per_page=30`,
+    ),
+    json(token, `${repo}/actions/artifacts?name=${name}&per_page=100`),
+  ]);
+  const trusted = z
+    .object({ workflow_runs: z.array(run) })
+    .parse(runs)
+    .workflow_runs.filter(
+      item =>
+        item.head_branch === 'main' &&
+        item.head_repository?.full_name === 'alaborderie/cyber-lab' &&
+        [
+          'push',
+          'schedule',
+          'workflow_dispatch',
+          'repository_dispatch',
+        ].includes(item.event),
+    )
+    .slice(0, 8);
+  const filesByRun = z
+    .object({ artifacts: z.array(artifact) })
+    .parse(files).artifacts;
+  const results = [];
+  const seen = new Set<string>();
+  for (const item of trusted) {
+    const result = await scan(token, scanner, item, filesByRun);
+    if (result.repository) {
+      if (seen.has(result.repository) && 'findings' in result) {
+        const { findings: _details, ...summary } = result;
+        results.push(summary);
+        continue;
+      }
+      seen.add(result.repository);
+    }
+    results.push(result);
+  }
+  return results;
+}
+
+export async function overview(config: Config) {
+  const token = await installationToken(config);
+  const { workflows } = z
+    .object({ workflows: z.array(workflow) })
+    .parse(await json(token, `${repo}/actions/workflows?per_page=100`));
+  return Promise.all(
+    scanners.map(async scanner => {
+      const match = workflows.find(
+        w => w.path === `.github/workflows/${scanner}.yml`,
+      );
+      try {
+        return {
+          scanner,
+          runs: match ? await history(token, scanner, match.id) : [],
+        };
+      } catch {
+        return { scanner, runs: [], unavailable: true };
+      }
+    }),
+  );
+}

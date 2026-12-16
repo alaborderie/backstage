@@ -1,0 +1,83 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { Dashboard, type History } from './CyberPage';
+
+const run = {
+  id: 1,
+  scannedAt: new Date().toISOString(),
+  repository: 'alaborderie/example',
+  commit: 'a'.repeat(40),
+  status: 'success' as const,
+  counts: { critical: 0, high: 1, medium: 0, low: 0, unknown: 0 },
+  findings: [
+    { ref: 'item', severity: 'high' as const, path: 'src/main.ts', line: 12 },
+  ],
+};
+
+it('shows only latest findings and filters both summary and history', () => {
+  const data: History[] = [
+    { scanner: 'trivy', runs: [run, { ...run, id: 2 }] },
+    {
+      scanner: 'betterleaks',
+      runs: [
+        {
+          ...run,
+          id: 3,
+          repository: 'alaborderie/another',
+          counts: { ...run.counts, high: 0 },
+          findings: [],
+        },
+      ],
+    },
+    { scanner: 'checkmarx', runs: [] },
+  ];
+  render(<Dashboard data={data} />);
+  expect(
+    screen.getByText(/1 alert across 2 recent analyses/),
+  ).toHaveTextContent('Coverage is incomplete');
+  expect(screen.getByText('No data')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /src\/main.ts/ })).toHaveAttribute(
+    'href',
+    `https://github.com/alaborderie/example/blob/${run.commit}/src/main.ts#L12`,
+  );
+  fireEvent.change(screen.getByLabelText('Repository'), {
+    target: { value: 'alaborderie/another' },
+  });
+  expect(
+    screen.getByText(/0 alerts across 1 recent analysis/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/src\/main.ts/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Scanner'), {
+    target: { value: 'trivy' },
+  });
+  expect(screen.queryByText('Betterleaks ↗')).not.toBeInTheDocument();
+  expect(screen.getByText(/No recent successful analysis/)).toBeInTheDocument();
+});
+
+it('never promotes stale, missing or failed results to a current zero', () => {
+  render(
+    <Dashboard
+      data={[
+        {
+          scanner: 'trivy',
+          runs: [{ ...run, scannedAt: '2020-03-01T00:00:00Z' }],
+        },
+        {
+          scanner: 'checkmarx',
+          runs: [
+            { id: 2, status: 'error', scannedAt: run.scannedAt },
+            { ...run, id: 3 },
+          ],
+        },
+        {
+          scanner: 'betterleaks',
+          runs: [{ id: 4, status: 'missing', scannedAt: run.scannedAt }],
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText(/No recent successful analysis/)).toBeInTheDocument();
+  expect(screen.getAllByText(/Stale/)).toHaveLength(2);
+  expect(screen.getAllByText('Analysis error')).toHaveLength(2);
+  expect(screen.getAllByText('Report missing')).toHaveLength(2);
+  expect(screen.queryByText(/alerts across/)).not.toBeInTheDocument();
+});

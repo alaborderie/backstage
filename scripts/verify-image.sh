@@ -35,6 +35,8 @@ curl -fsS "$base/" > "$evidence/index.html"
 grep -qi '<!doctype html' "$evidence/index.html"
 status=$(curl -sS -o "$evidence/guest.json" -w '%{http_code}' "$base/api/auth/guest/refresh")
 test "$status" = 404
+status=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/cyber/overview")
+test "$status" = 401
 status=$(curl -sS -o "$evidence/runner.json" -w '%{http_code}' "$base/api/cloud-agents/runner/github-token")
 test "$status" = 401
 grep -Eq '"name": *"AuthenticationError"' "$evidence/runner.json"

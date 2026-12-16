@@ -69,6 +69,34 @@ checks the GitHub-authenticated username, case-insensitively, then resolves
 `user:default/alaborderie` through the catalog. Missing catalog users fail closed.
 GitHub usernames can be renamed; review this allowlist if ownership changes.
 
+## Cyber
+
+Open Cyber in the Ember sidebar (More on mobile) at `/cyber`. Only the catalog
+owner can read `GET /api/cyber/overview`. The backend uses the existing GitHub
+App installation to request Actions read access scoped to the private
+`alaborderie/cyber-lab` repository. The page needs no user GitHub token. The
+plugin makes no requests until the owner opens it.
+
+The API returns one history per scanner. Each history has a scanner name,
+a list of runs and an optional `unavailable` flag. Each run has an Actions ID,
+a timestamp, status and, when known, the target repository. Successful reports
+include the commit and severity totals. The latest report per target includes
+up to 100 findings, ordered by severity. The browser builds GitHub links from
+validated fields. Free text, report URLs and raw IDs stay out of responses.
+Anonymous requests receive 401, other users 403 and collection failures 503.
+The backend caches the projected response for two minutes in memory. An open
+page refreshes every three minutes.
+
+For Trivy, Checkmarx and Betterleaks, the reader selects up to eight trusted
+main-branch runs from the latest 30 and matches each run against the latest
+100 named artifacts. It accepts a single `report.json` in the v1 format from
+the corresponding workflow, with limits of 2 MiB compressed and 4 MiB expanded.
+Missing or expired reports, failures and running jobs make results unknown.
+A run without a known target blocks older results for that scanner from the
+summary. Reports older than eight days stay in history. This allows one day of
+slack for weekly scans. A zero applies only to the recent successful scans in
+the selected scope.
+
 ## Catalog inventory
 
 `plugins/catalog-backend-module-inventory` adds two catalog entity providers.

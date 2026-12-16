@@ -1,0 +1,313 @@
+import { useEffect, useState } from 'react';
+import {
+  discoveryApiRef,
+  fetchApiRef,
+  useApi,
+} from '@backstage/frontend-plugin-api';
+import styles from './CyberPage.module.css';
+
+const tools = {
+  trivy: { name: 'Trivy', action: 'Review the dependency or configuration' },
+  checkmarx: { name: 'Checkmarx', action: 'Review the flagged code' },
+  betterleaks: {
+    name: 'Betterleaks',
+    action: 'Verify the credential and revoke it if exposed',
+  },
+};
+const levels = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
+type Level = (typeof levels)[number];
+type Scanner = keyof typeof tools;
+
+interface Finding {
+  ref: string;
+  rule?: string;
+  severity: Level;
+  path?: string;
+  line?: number;
+}
+interface Run {
+  id: number;
+  scannedAt: string;
+  repository?: string;
+  commit?: string;
+  status: 'success' | 'running' | 'error' | 'missing' | 'expired';
+  counts?: Record<Level, number>;
+  findings?: Finding[];
+}
+export interface History {
+  scanner: Scanner;
+  runs: Run[];
+  unavailable?: boolean;
+}
+
+function status(run: Run) {
+  if (
+    run.status === 'success' &&
+    Date.now() - Date.parse(run.scannedAt) > 8 * 24 * 3600_000
+  )
+    return 'stale';
+  return run.status;
+}
+const labels = {
+  success: 'Completed',
+  running: 'In progress',
+  error: 'Analysis error',
+  missing: 'Report missing',
+  expired: 'Report expired',
+  stale: 'Stale · over 8 days',
+  empty: 'No data',
+  unavailable: 'GitHub unavailable',
+};
+
+function total(run: Run) {
+  return run.counts
+    ? Object.values(run.counts).reduce((a, b) => a + b, 0)
+    : undefined;
+}
+
+function timestamp(run: Run) {
+  return new Date(run.scannedAt).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+// A failed workflow without a target makes the scope of earlier results uncertain.
+function latest({ runs, scanner }: History) {
+  const seen = new Set<string>();
+  const current = [];
+  for (const run of runs) {
+    if (!run.repository) {
+      current.push({ run, scanner });
+      break;
+    }
+    if (seen.has(run.repository)) continue;
+    seen.add(run.repository);
+    current.push({ run, scanner });
+  }
+  return current;
+}
+
+function Source({ run, finding }: { run: Run; finding: Finding }) {
+  const { path, line } = finding;
+  const root = `https://github.com/${run.repository}`;
+  const href = path
+    ? `${root}/blob/${run.commit}/${path}${line ? `#L${line}` : ''}`
+    : `${root}/tree/${run.commit}`;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {run.repository} · {path ?? 'View revision'}
+      {path && line ? `:${line}` : ''}
+    </a>
+  );
+}
+
+export function Dashboard({ data }: { data: History[] }) {
+  const [repository, setRepository] = useState('');
+  const [tool, setTool] = useState('');
+  const repos = [
+    ...new Set(
+      data.flatMap(h =>
+        h.runs.flatMap(r => (r.repository ? [r.repository] : [])),
+      ),
+    ),
+  ].sort();
+  const selected = data
+    .filter(h => !tool || h.scanner === tool)
+    .map(h => ({
+      ...h,
+      runs: h.runs.filter(
+        r => !repository || !r.repository || r.repository === repository,
+      ),
+    }));
+  const current = selected.flatMap(latest);
+  const recent = current.filter(({ run }) => status(run) === 'success');
+  const incomplete =
+    recent.length < current.length || selected.some(h => !h.runs.length);
+  const history = selected
+    .flatMap(h => h.runs.map(run => ({ scanner: h.scanner, run })))
+    .sort((a, b) => Date.parse(b.run.scannedAt) - Date.parse(a.run.scannedAt));
+  const alerts = recent
+    .flatMap(({ run, scanner }) =>
+      (run.findings ?? []).map(finding => ({ run, scanner, finding })),
+    )
+    .sort(
+      (a, b) =>
+        levels.indexOf(a.finding.severity) - levels.indexOf(b.finding.severity),
+    );
+  const count = recent.reduce((n, { run }) => n + (total(run) ?? 0), 0);
+
+  return (
+    <>
+      <div className={styles.filters}>
+        <label>
+          Repository
+          <select
+            value={repository}
+            onChange={e => setRepository(e.target.value)}
+          >
+            <option value="">All repositories</option>
+            {repos.map(repo => (
+              <option key={repo}>{repo}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Scanner
+          <select value={tool} onChange={e => setTool(e.target.value)}>
+            <option value="">All scanners</option>
+            {data.map(({ scanner }) => (
+              <option key={scanner} value={scanner}>
+                {tools[scanner].name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className={styles.grid}>
+        {selected.map(h => {
+          const run = h.runs[0];
+          const fallback = h.unavailable ? 'unavailable' : 'empty';
+          const state = run ? status(run) : fallback;
+          return (
+            <article key={h.scanner}>
+              <div className={styles.row}>
+                <strong>{tools[h.scanner].name}</strong>
+                <span data-state={state}>{labels[state]}</span>
+              </div>
+              <div>{run ? timestamp(run) : '—'}</div>
+              <small>
+                {run?.repository ??
+                  (run ? 'Target unknown' : 'No matching run')}
+              </small>
+            </article>
+          );
+        })}
+      </div>
+      <h2>Latest findings</h2>
+      {!recent.length ? (
+        <p>No recent successful analysis for this selection.</p>
+      ) : (
+        <>
+          <p>
+            {count} {count === 1 ? 'alert' : 'alerts'} across {recent.length}{' '}
+            recent {recent.length === 1 ? 'analysis' : 'analyses'}.{' '}
+            {incomplete && 'Coverage is incomplete. Check the history below.'}
+          </p>
+          <div className={styles.metrics}>
+            {levels.map(level => (
+              <div key={level} data-state={level}>
+                <strong>
+                  {recent.reduce(
+                    (n, { run }) => n + (run.counts?.[level] ?? 0),
+                    0,
+                  )}
+                </strong>{' '}
+                {level}
+              </div>
+            ))}
+          </div>
+          {count > alerts.length && (
+            <p>Showing up to 100 highest-severity findings per analysis.</p>
+          )}
+          <div className={styles.panel}>
+            {alerts.map(({ scanner, run, finding }, index) => (
+              <div
+                className={styles.entry}
+                key={`${run.id}-${finding.ref}-${index}`}
+              >
+                <strong data-state={finding.severity}>
+                  {finding.severity}
+                </strong>
+                <div>
+                  <Source run={run} finding={finding} />
+                  <div>{tools[scanner].action}</div>
+                </div>
+                <small>
+                  {tools[scanner].name} · {finding.rule ?? finding.ref}
+                </small>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <h2>Run history</h2>
+      <p>
+        Up to eight runs per scanner. Runs with an unknown target stay visible
+        for every repository.
+      </p>
+      <div className={styles.panel}>
+        {history.map(({ scanner, run }) => (
+          <div className={styles.entry} key={run.id}>
+            <a
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`https://github.com/alaborderie/cyber-lab/actions/runs/${run.id}`}
+            >
+              {tools[scanner].name} ↗
+            </a>
+            <div>
+              {run.repository ?? 'Target unknown'}
+              <div>
+                <small>
+                  {timestamp(run)} {run.commit?.slice(0, 7)}
+                </small>
+              </div>
+            </div>
+            <span data-state={status(run)}>
+              {labels[status(run)]}
+              {run.counts &&
+                ` · ${total(run)} ${total(run) === 1 ? 'alert' : 'alerts'}`}
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function CyberPage() {
+  const discovery = useApi(discoveryApiRef);
+  const client = useApi(fetchApiRef);
+  const [data, setData] = useState<History[]>();
+  const [error, setError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const base = await discovery.getBaseUrl('cyber');
+        const res = await client.fetch(`${base}/overview`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error();
+        const result: History[] = await res.json();
+        if (!controller.signal.aborted) {
+          setData(result);
+          setError(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      }
+    }
+    load();
+    const timer = setInterval(load, 180_000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [client, discovery, refresh]);
+
+  return (
+    <div className={styles.page}>
+      {error && (
+        <div role="alert">
+          Unable to load private scans.{' '}
+          <button onClick={() => setRefresh(v => v + 1)}>Retry</button>
+        </div>
+      )}
+      {!error && data && <Dashboard data={data} />}{' '}
+      {!error && !data && <p role="status">Loading scans…</p>}
+    </div>
+  );
+}
