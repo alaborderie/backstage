@@ -374,3 +374,18 @@ Production loads the same templates through `./catalog/templates/*.yaml` in
 `app-config.production.yaml`. Locally, `scripts/start-agent-templates-check.sh`
 and `python3 scripts/run-agent-templates-check.py` run both templates against
 fakes.
+
+## Personal security scans
+
+Production registers the global Backstage task `personal-repository-scan`
+for Mondays at 06:00 UTC. The owner can also request a run on `/cyber`.
+Both paths send the same fixed `cyber-weekly` repository dispatch to
+`alaborderie/cyber-lab`. Only dispatch uses a short-lived installation
+token scoped to that repository with Contents write access. Report reads
+retain their separate Actions read grant.
+
+A successful request means GitHub accepted the event. Jarvis processes
+successful `request.yml` runs and publishes aggregate results through
+`portfolio.yml`. Check the latest batch dates on the dashboard for completion.
+If the dates stay unchanged, check those two workflows and the Jarvis
+`cyber-portfolio.service` journal. The worker and inventory live in Cyber Lab.

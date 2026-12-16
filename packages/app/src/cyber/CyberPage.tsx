@@ -355,9 +355,52 @@ export function Dashboard({ data: response }: { data: History[] }) {
   );
 }
 
+export function ScanControl({ submit }: { submit: () => Promise<void> }) {
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>(
+    'idle',
+  );
+  async function send() {
+    setState('sending');
+    try {
+      await submit();
+      setState('sent');
+    } catch {
+      setState('failed');
+    }
+  }
+  return (
+    <div className={styles.row}>
+      <div>
+        <strong>Weekly scan · Monday at 06:00 UTC</strong>
+        <div>
+          <small>
+            All personal repositories · Trivy, Opengrep and Betterleaks
+          </small>
+        </div>
+        {state === 'sent' && (
+          <p role="status">
+            Scan requested. Results refresh automatically after publication.
+          </p>
+        )}
+        {state === 'failed' && (
+          <p role="alert">Could not request a scan. Try again.</p>
+        )}
+      </div>
+      <button disabled={state === 'sending' || state === 'sent'} onClick={send}>
+        {state === 'sending' ? 'Requesting…' : 'Scan all repositories'}
+      </button>
+    </div>
+  );
+}
+
 export function CyberPage() {
   const discovery = useApi(discoveryApiRef);
   const client = useApi(fetchApiRef);
+  async function submit() {
+    const base = await discovery.getBaseUrl('cyber');
+    const res = await client.fetch(`${base}/scan`, { method: 'POST' });
+    if (res.status !== 202) throw new Error();
+  }
   const [data, setData] = useState<History[]>();
   const [error, setError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -394,6 +437,9 @@ export function CyberPage() {
           Unable to load private scans.{' '}
           <button onClick={() => setRefresh(v => v + 1)}>Retry</button>
         </div>
+      )}
+      {data && (
+        <ScanControl key={data[0]?.portfolio?.[0]?.id} submit={submit} />
       )}
       {!error && data && <Dashboard data={data} />}{' '}
       {!error && !data && <p role="status">Loading scans…</p>}

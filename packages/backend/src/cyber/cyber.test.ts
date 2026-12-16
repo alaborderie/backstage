@@ -349,3 +349,65 @@ it.each(['success', 'failure', 'expired', 'missing', 'push'])(
     expect(fetchMock).toHaveBeenCalledTimes(success ? 7 : 5);
   },
 );
+
+it('accepts a fixed portfolio request only from the owner', async () => {
+  const { server } = await startTestBackend({
+    features: [cyber, mockServices.rootConfig.factory({ data: appConfig })],
+  });
+  const call = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id: 42 }))
+    .mockResolvedValueOnce(Response.json({ token: 'dispatch' }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const post = (who: string) =>
+    request(server)
+      .post('/api/cyber/scan')
+      .set('Authorization', mockCredentials.user.header(`user:default/${who}`))
+      .send({ repository: 'other/target' });
+  expect((await post('guest')).status).toBe(403);
+  expect(call).not.toHaveBeenCalled();
+  expect((await post('alaborderie')).status).toBe(202);
+  expect(JSON.parse(String(call.mock.calls[1]![1]?.body))).toEqual({
+    repositories: ['cyber-lab'],
+    permissions: { contents: 'write' },
+  });
+  expect(call.mock.calls[2]![0]).toBe(
+    'https://api.github.com/repos/alaborderie/cyber-lab/dispatches',
+  );
+  expect(JSON.parse(String(call.mock.calls[2]![1]?.body))).toEqual({
+    event_type: 'cyber-weekly',
+  });
+  call.mockRejectedValueOnce(new Error('private'));
+  const failed = await post('alaborderie');
+  expect(failed.status).toBe(503);
+  expect(failed.text).not.toContain('private');
+});
+
+it('schedules the same request once across production instances', async () => {
+  const scheduleTask = jest.fn().mockResolvedValue(undefined);
+  await startTestBackend({
+    features: [
+      cyber,
+      mockServices.scheduler.mock({ scheduleTask }).factory,
+      mockServices.rootConfig.factory({
+        data: { ...appConfig, cyber: { weeklyScan: true } },
+      }),
+    ],
+  });
+  expect(scheduleTask).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: 'personal-repository-scan',
+      scope: 'global',
+      frequency: { cron: '0 6 * * 1' },
+    }),
+  );
+  const call = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id: 42 }))
+    .mockResolvedValueOnce(Response.json({ token: 'dispatch' }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await scheduleTask.mock.calls[0][0].fn();
+  expect(call.mock.calls[2]![0]).toBe(
+    'https://api.github.com/repos/alaborderie/cyber-lab/dispatches',
+  );
+});
