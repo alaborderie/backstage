@@ -73,7 +73,7 @@ function timestamp(run: Run) {
 }
 
 // A failed workflow without a target makes the scope of earlier results uncertain.
-function latest({ runs, scanner }: History) {
+function latest({ runs, scanner }: History, repository: string) {
   const seen = new Set<string>();
   const current = [];
   for (const run of runs) {
@@ -82,6 +82,7 @@ function latest({ runs, scanner }: History) {
       break;
     }
     if (seen.has(run.repository)) continue;
+    if (repository) return [{ run, scanner }];
     seen.add(run.repository);
     current.push({ run, scanner });
   }
@@ -120,7 +121,7 @@ export function Dashboard({ data }: { data: History[] }) {
         r => !repository || !r.repository || r.repository === repository,
       ),
     }));
-  const current = selected.flatMap(latest);
+  const current = selected.flatMap(h => latest(h, repository));
   const recent = current.filter(({ run }) => status(run) === 'success');
   const incomplete =
     recent.length < current.length || selected.some(h => !h.runs.length);
@@ -147,6 +148,9 @@ export function Dashboard({ data }: { data: History[] }) {
             onChange={e => setRepository(e.target.value)}
           >
             <option value="">All repositories</option>
+            {repository && !repos.includes(repository) && (
+              <option value={repository}>{repository} (unavailable)</option>
+            )}
             {repos.map(repo => (
               <option key={repo}>{repo}</option>
             ))}

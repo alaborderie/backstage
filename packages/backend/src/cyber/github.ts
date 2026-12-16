@@ -56,7 +56,7 @@ async function installationToken(config: Config) {
     ?.getOptionalConfigArray('apps')?.[0];
   if (!app) throw new Error('Missing GitHub App');
   const jwt = await githubAppJwt({
-    id: app.getString('appId'),
+    id: app.getNumber('appId'),
     privateKey: app.getString('privateKey'),
   });
   const installation = z
@@ -120,12 +120,13 @@ async function scan(
   const matches = artifacts.filter(
     a => a.workflow_run?.id === item.id && a.name === `cyber-lab-${scanner}`,
   );
-  const file = matches[0];
+  // Re-runs share the run ID. Like @actions/artifact, use the highest ID
+  // and never fall back to a previous attempt if that archive is unusable.
+  const file = matches.sort((a, b) => b.id - a.id)[0];
   const failed = item.conclusion !== 'success';
   if (!file) return { ...base, status: failed ? 'error' : 'missing' };
   if (file.expired) return { ...base, status: failed ? 'error' : 'expired' };
-  if (matches.length !== 1 || file.size_in_bytes > maxBytes)
-    return { ...base, status: 'error' };
+  if (file.size_in_bytes > maxBytes) return { ...base, status: 'error' };
   try {
     const result = projectReport(await download(token, file.id), scanner);
     if (failed)
@@ -169,21 +170,43 @@ async function history(token: string, scanner: Scanner, workflowId: number) {
   const filesByRun = z
     .object({ artifacts: z.array(artifact) })
     .parse(files).artifacts;
-  const results = [];
-  const seen = new Set<string>();
+  const results: Awaited<ReturnType<typeof scan>>[] = [];
+  const first = new Map<string, number>();
   for (const item of trusted) {
     const result = await scan(token, scanner, item, filesByRun);
-    if (result.repository) {
-      if (seen.has(result.repository) && 'findings' in result) {
-        const { findings: _details, ...summary } = result;
-        results.push(summary);
-        continue;
+    const { repository } = result;
+    if (!repository) {
+      // An unknown target blocks comparisons across this run for every repo.
+      first.clear();
+    } else if (result.status !== 'success') {
+      first.delete(repository);
+    } else {
+      // A later Checkmarx import may describe an older scan. Keep the
+      // newest scan first within each uninterrupted group of successes.
+      const index = first.get(repository);
+      if (index === undefined) {
+        first.set(repository, results.length);
+      } else {
+        const previous = results[index]!;
+        if (Date.parse(result.scannedAt) > Date.parse(previous.scannedAt)) {
+          results[index] = result;
+          results.push(previous);
+          continue;
+        }
       }
-      seen.add(result.repository);
     }
     results.push(result);
   }
-  return results;
+  const seen = new Set<string>();
+  return results.map(result => {
+    if (!result.repository) return result;
+    if (seen.has(result.repository) && 'findings' in result) {
+      const { findings: _details, ...summary } = result;
+      return summary;
+    }
+    seen.add(result.repository);
+    return result;
+  });
 }
 
 export async function overview(config: Config) {

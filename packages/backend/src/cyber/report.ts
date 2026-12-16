@@ -119,7 +119,8 @@ export function projectReport(input: unknown, scanner: Scanner) {
         ? ruleId
         : undefined,
       severity,
-      path: location(path),
+      // Betterleaks publishes masked aliases, never source paths.
+      path: scanner === 'betterleaks' ? undefined : location(path),
       line,
     }));
   return {
