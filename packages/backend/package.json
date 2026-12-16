@@ -52,13 +52,22 @@
     "@backstage/plugin-user-settings-backend": "^0.4.8",
     "app": "link:../app",
     "better-sqlite3": "^12.0.0",
+    "express-promise-router": "^4.1.0",
     "node-gyp": "^10.0.0",
-    "pg": "^8.11.3"
+    "pg": "^8.11.3",
+    "universal-github-app-jwt": "^1.2.0",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@backstage/backend-test-utils": "^1.11.8",
     "@backstage/catalog-model": "^1.10.2",
     "@backstage/cli": "^0.36.7",
     "@backstage/plugin-scaffolder-common": "^2.3.1",
+    "@types/supertest": "^6.0.2",
+    "@types/yauzl": "^2.10.3",
+    "jszip": "^3.10.1",
+    "supertest": "^7.0.0",
     "yaml": "^2.2.2"
   },
   "files": [

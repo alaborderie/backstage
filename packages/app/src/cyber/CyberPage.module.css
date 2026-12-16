@@ -1,0 +1,124 @@
+.page {
+  max-width: 1200px;
+  margin: auto;
+  padding: clamp(16px, 3vw, 36px);
+  color: var(--bui-fg-primary);
+  font: 14px/1.5 var(--bui-font-regular);
+  overflow-wrap: anywhere;
+}
+.page h2 {
+  font-size: 19px;
+  margin: 28px 0 6px;
+}
+.page p,
+.page small,
+.filters label {
+  color: var(--bui-fg-secondary);
+}
+.page small {
+  font-size: 13px;
+}
+.page a {
+  color: var(--bui-fg-announcement);
+  text-decoration: none;
+}
+.page a:hover {
+  text-decoration: underline;
+}
+.page select,
+.page button,
+.grid article,
+.panel:not(:empty),
+.metrics {
+  border-radius: var(--bui-radius-3);
+  background: var(--bui-bg-neutral-1);
+  border: 1px solid var(--bui-border-1);
+}
+.page select,
+.page button {
+  display: block;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--bui-fg-primary);
+  max-width: 100%;
+  margin-top: 4px;
+  cursor: pointer;
+}
+.filters,
+.metrics,
+.row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.filters label {
+  min-width: 0;
+}
+.row {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+.grid article {
+  padding: 18px;
+}
+.grid strong {
+  font-size: 16px;
+}
+.metrics {
+  padding: 16px;
+  justify-content: space-around;
+  margin-bottom: 14px;
+}
+.metrics strong {
+  font-size: 22px;
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.metrics div {
+  text-align: center;
+  min-width: 70px;
+}
+.entry {
+  display: grid;
+  grid-template-columns: 110px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+}
+.entry + .entry {
+  border-top: 1px solid var(--bui-border-1);
+}
+.page [data-state] {
+  text-transform: capitalize;
+}
+.page [data-state='critical'],
+.page [data-state='error'],
+.page [data-state='unavailable'] {
+  color: var(--bui-fg-negative);
+}
+.page [data-state='high'],
+.page [data-state='stale'],
+.page [data-state='expired'],
+.page [data-state='missing'] {
+  color: var(--bui-fg-warning);
+}
+.page [data-state='success'] {
+  color: var(--bui-fg-positive);
+}
+@media (max-width: 720px) {
+  .entry {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .filters label,
+  .page select {
+    width: 100%;
+  }
+}

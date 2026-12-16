@@ -10,6 +10,7 @@ import { SignInPageBlueprint } from '@backstage/plugin-app-react';
 import assistantPlugin from '@alaborderie/plugin-assistant';
 import cloudAgentsPlugin from '@alaborderie/plugin-cloud-agents';
 import catalogPlugin from '@backstage/plugin-catalog/alpha';
+import { cyberPlugin } from './cyber';
 
 const signInPage = SignInPageBlueprint.make({
   params: {
@@ -39,6 +40,7 @@ export default createApp({
     catalogPlugin,
     cloudAgentsPlugin,
     assistantPlugin,
+    cyberPlugin,
     createFrontendModule({ pluginId: 'app', extensions: [signInPage] }),
   ],
 });
