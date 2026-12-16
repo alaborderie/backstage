@@ -115,3 +115,16 @@ it('separates personal scan totals from individual runs and supports filtering',
   fireEvent.click(screen.getByText('View individual scans'));
   expect(screen.getByText(/1 alert across/)).toBeInTheDocument();
 });
+
+it('keeps recognized tools visible if the API serves an older scanner list', () => {
+  render(
+    <Dashboard
+      data={[
+        { scanner: 'trivy', runs: [run] },
+        { scanner: 'retired' as History['scanner'], runs: [] },
+      ]}
+    />,
+  );
+  expect(screen.getByRole('option', { name: 'Trivy' })).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Reload');
+});

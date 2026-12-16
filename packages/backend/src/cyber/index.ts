@@ -32,7 +32,19 @@ export default createBackendPlugin({
             if (!cache || cache.until <= Date.now()) {
               cache = { until: Date.now() + 120_000, data: overview(config) };
             }
-            res.json(await cache.data);
+            const rows = await cache.data;
+            // Already-open tabs poll the unversioned route and cannot render new tools.
+            res.json(
+              req.query.v === '2'
+                ? rows
+                : rows
+                    .filter(
+                      row =>
+                        row.scanner === 'trivy' ||
+                        row.scanner === 'betterleaks',
+                    )
+                    .map(({ portfolio: _portfolio, ...row }) => row),
+            );
           } catch {
             cache = undefined;
             res.status(503).json({ error: 'Cyber reports unavailable' });

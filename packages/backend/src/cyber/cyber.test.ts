@@ -77,9 +77,9 @@ it('serves the owner a cached empty overview without sharing it with guests', as
     .mockResolvedValueOnce(Response.json({ id: 42 }))
     .mockResolvedValueOnce(Response.json({ token: 'installation' }))
     .mockResolvedValueOnce(Response.json({ workflows: [] }));
-  const get = (user: string) =>
+  const get = (user: string, version = '?v=2') =>
     request(server)
-      .get('/api/cyber/overview')
+      .get(`/api/cyber/overview${version}`)
       .set(
         'Authorization',
         mockCredentials.user.header(`user:default/${user}`),
@@ -94,6 +94,10 @@ it('serves the owner a cached empty overview without sharing it with guests', as
   );
   expect((await get('guest')).status).toBe(403);
   expect((await get('alaborderie')).status).toBe(200);
+  expect((await get('alaborderie', '')).body).toEqual([
+    { scanner: 'trivy', runs: [] },
+    { scanner: 'betterleaks', runs: [] },
+  ]);
   expect(call).toHaveBeenCalledTimes(3);
 });
 
@@ -278,3 +282,70 @@ it('projects only bounded owner totals and preserves unknown scan status', () =>
     expect(() => projectPortfolio(rows, 415)).toThrow();
   }
 });
+
+it.each(['success', 'failure', 'expired', 'missing', 'push'])(
+  'loads only a successful personal dispatch (%s)',
+  async scenario => {
+    const value = [sample.scannedAt, [1, 2, 3, 4, 5]];
+    const bytes = await archive(
+      new JSZip().file(
+        'report.json',
+        JSON.stringify([
+          {
+            repository: sample.repository,
+            commit: sample.commit,
+            trivy: value,
+            opengrep: value,
+            betterleaks: value,
+          },
+        ]),
+      ),
+    );
+    const run = {
+      id: 42,
+      event: scenario === 'push' ? 'push' : 'workflow_dispatch',
+      head_branch: 'main',
+      head_repository: { full_name: 'alaborderie/cyber-lab' },
+      created_at: sample.scannedAt,
+      status: 'completed',
+      conclusion: scenario === 'failure' ? 'failure' : 'success',
+    };
+    const file = {
+      id: 8,
+      name: 'cyber-lab-portfolio',
+      expired: scenario === 'expired',
+      size_in_bytes: bytes.length,
+      workflow_run: { id: 42 },
+    };
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ id: 42 }))
+      .mockResolvedValueOnce(Response.json({ token: 'test' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          workflows: [{ id: 7, path: '.github/workflows/portfolio.yml' }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ workflow_runs: [run] }))
+      .mockResolvedValueOnce(
+        Response.json({ artifacts: scenario === 'missing' ? [] : [file] }),
+      )
+      .mockResolvedValueOnce(
+        Response.redirect('https://example.blob.core.windows.net/report', 302),
+      )
+      .mockResolvedValueOnce(new Response(new Uint8Array(bytes)));
+    const rows = await overview(config);
+    const success = scenario === 'success';
+    const expected = expect.objectContaining({
+      id: 42,
+      status: 'success',
+      repository: sample.repository,
+    });
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.portfolio).toEqual(success ? [expected] : null);
+      expect(row.runs).toEqual([]);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(success ? 7 : 5);
+  },
+);

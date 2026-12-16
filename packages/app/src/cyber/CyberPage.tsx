@@ -58,6 +58,7 @@ const labels = {
   stale: 'Stale · over 8 days',
   empty: 'No data',
   unavailable: 'GitHub unavailable',
+  summaryUnavailable: 'Summary unavailable',
 };
 
 function total(run: Run) {
@@ -104,7 +105,10 @@ function Source({ run, finding }: { run: Run; finding: Finding }) {
   );
 }
 
-export function Dashboard({ data }: { data: History[] }) {
+export function Dashboard({ data: response }: { data: History[] }) {
+  const data = response.filter(h =>
+    Object.prototype.hasOwnProperty.call(tools, h.scanner),
+  );
   const [individual, setIndividual] = useState(false);
   const batch = data.some(h => h.portfolio !== undefined);
   const portfolio = batch && !individual;
@@ -116,7 +120,8 @@ export function Dashboard({ data }: { data: History[] }) {
       }))
     : data;
   const [repository, setRepository] = useState('');
-  const [tool, setTool] = useState('');
+  const [selection, setTool] = useState('');
+  const tool = data.some(h => h.scanner === selection) ? selection : '';
   const repos = [
     ...new Set(
       histories.flatMap(h =>
@@ -151,6 +156,12 @@ export function Dashboard({ data }: { data: History[] }) {
 
   return (
     <>
+      {data.length !== response.length && (
+        <p role="alert">
+          Some scanners are unavailable. Reload the page to update the
+          dashboard.
+        </p>
+      )}
       {batch && (
         <div className={styles.row}>
           <h2>{portfolio ? 'Personal repositories' : 'Individual scans'}</h2>
@@ -196,6 +207,10 @@ export function Dashboard({ data }: { data: History[] }) {
         {selected.map(h => {
           if (portfolio && !repository && h.runs.length) {
             const valid = h.runs.filter(r => status(r) === 'success');
+            const alertsCount = valid.reduce(
+              (sum, r) => sum + (total(r) ?? 0),
+              0,
+            );
             return (
               <article key={h.scanner}>
                 <div className={styles.row}>
@@ -210,17 +225,14 @@ export function Dashboard({ data }: { data: History[] }) {
                 </div>
                 <div>
                   {valid.length
-                    ? `${valid.reduce(
-                        (sum, r) => sum + (total(r) ?? 0),
-                        0,
-                      )} alerts`
+                    ? `${alertsCount} ${alertsCount === 1 ? 'alert' : 'alerts'}`
                     : 'No recent results'}
                 </div>
                 <small>
                   Latest batch ·{' '}
                   {timestamp(
                     h.runs.reduce((a, b) =>
-                      a.scannedAt > b.scannedAt ? a : b,
+                      Date.parse(a.scannedAt) > Date.parse(b.scannedAt) ? a : b,
                     ),
                   )}
                 </small>
@@ -228,7 +240,8 @@ export function Dashboard({ data }: { data: History[] }) {
             );
           }
           const run = h.runs[0];
-          const fallback = h.unavailable ? 'unavailable' : 'empty';
+          const unavailable = portfolio ? 'summaryUnavailable' : 'unavailable';
+          const fallback = h.unavailable ? unavailable : 'empty';
           const state = run ? status(run) : fallback;
           return (
             <article key={h.scanner}>
@@ -353,7 +366,7 @@ export function CyberPage() {
     async function load() {
       try {
         const base = await discovery.getBaseUrl('cyber');
-        const res = await client.fetch(`${base}/overview`, {
+        const res = await client.fetch(`${base}/overview?v=2`, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error();
