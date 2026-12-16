@@ -1,7 +1,13 @@
 import type { Config } from '@backstage/config';
 import { githubAppJwt } from 'universal-github-app-jwt';
 import { z } from 'zod';
-import { projectReport, scanners, type Scanner, unpack } from './report';
+import {
+  projectPortfolio,
+  projectReport,
+  scanners,
+  type Scanner,
+  unpack,
+} from './report';
 
 const api = 'https://api.github.com';
 const repo = '/repos/alaborderie/cyber-lab';
@@ -143,7 +149,11 @@ async function scan(
   }
 }
 
-async function history(token: string, scanner: Scanner, workflowId: number) {
+async function sources(
+  token: string,
+  scanner: Scanner | 'portfolio',
+  workflowId: number,
+) {
   const name = `cyber-lab-${scanner}`;
   const [runs, files] = await Promise.all([
     json(
@@ -170,6 +180,32 @@ async function history(token: string, scanner: Scanner, workflowId: number) {
   const filesByRun = z
     .object({ artifacts: z.array(artifact) })
     .parse(files).artifacts;
+  return { trusted, filesByRun };
+}
+
+async function coverage(token: string, workflowId: number) {
+  const { trusted, filesByRun } = await sources(token, 'portfolio', workflowId);
+  const latest = trusted[0];
+  if (!latest) return undefined;
+  const file = filesByRun
+    .filter(
+      f => f.workflow_run?.id === latest.id && f.name === 'cyber-lab-portfolio',
+    )
+    .sort((a, b) => b.id - a.id)[0];
+  if (
+    latest.event !== 'workflow_dispatch' ||
+    latest.status !== 'completed' ||
+    latest.conclusion !== 'success' ||
+    !file ||
+    file.expired ||
+    file.size_in_bytes > maxBytes
+  )
+    throw new Error('Personal scan summary unavailable');
+  return projectPortfolio(await download(token, file.id), latest.id);
+}
+
+async function history(token: string, scanner: Scanner, workflowId: number) {
+  const { trusted, filesByRun } = await sources(token, scanner, workflowId);
   const results: Awaited<ReturnType<typeof scan>>[] = [];
   const first = new Map<string, number>();
   for (const item of trusted) {
@@ -181,7 +217,7 @@ async function history(token: string, scanner: Scanner, workflowId: number) {
     } else if (result.status !== 'success') {
       first.delete(repository);
     } else {
-      // A later Checkmarx import may describe an older scan. Keep the
+      // A later import may describe an older scan. Keep the
       // newest scan first within each uninterrupted group of successes.
       const index = first.get(repository);
       if (index === undefined) {
@@ -214,18 +250,26 @@ export async function overview(config: Config) {
   const { workflows } = z
     .object({ workflows: z.array(workflow) })
     .parse(await json(token, `${repo}/actions/workflows?per_page=100`));
+  const batch = workflows.find(
+    w => w.path === '.github/workflows/portfolio.yml',
+  );
+  const snapshot = batch
+    ? await coverage(token, batch.id).catch(() => null)
+    : undefined;
   return Promise.all(
     scanners.map(async scanner => {
       const match = workflows.find(
         w => w.path === `.github/workflows/${scanner}.yml`,
       );
+      const portfolio = snapshot === null ? null : snapshot?.(scanner);
       try {
         return {
           scanner,
+          portfolio,
           runs: match ? await history(token, scanner, match.id) : [],
         };
       } catch {
-        return { scanner, runs: [], unavailable: true };
+        return { scanner, portfolio, runs: [], unavailable: true };
       }
     }),
   );

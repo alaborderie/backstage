@@ -8,7 +8,7 @@ import JSZip from 'jszip';
 import request from 'supertest';
 import { overview } from './github';
 import cyber from './index';
-import { projectReport, unpack } from './report';
+import { projectPortfolio, projectReport, unpack } from './report';
 
 jest.mock('universal-github-app-jwt', () => ({
   githubAppJwt: async () => ({ token: 'app' }),
@@ -87,7 +87,7 @@ it('serves the owner a cached empty overview without sharing it with guests', as
   const result = await get('alaborderie');
   expect(result.status).toBe(200);
   expect(result.body).toEqual(
-    ['trivy', 'checkmarx', 'betterleaks'].map(scanner => ({
+    ['trivy', 'opengrep', 'betterleaks'].map(scanner => ({
       scanner,
       runs: [],
     })),
@@ -132,7 +132,7 @@ it('limits the installation grant, trusts matching main runs only and strips pri
         return Response.json({
           workflows: [
             { id: 1, path: '.github/workflows/trivy.yml' },
-            { id: 2, path: '.github/workflows/checkmarx.yml' },
+            { id: 2, path: '.github/workflows/opengrep.yml' },
           ],
         });
       if (path.endsWith('/1/runs'))
@@ -212,7 +212,7 @@ it('rejects invalid archives, extra entries and oversized inflation', async () =
 it('rejects foreign, malformed and mismatched reports', () => {
   for (const change of [
     { repository: 'other/example' },
-    { scanner: 'checkmarx' },
+    { scanner: 'opengrep' },
     { extra: 'field' },
     { scannedAt: 'invalid' },
     { commit: 'main' },
@@ -251,4 +251,30 @@ it('separates failed scans, zero results and capped high-priority details', () =
   expect(result.findings).toHaveLength(100);
   expect(result.findings?.[0]?.rule).toBe('CVE-2025-1234');
   expect(result.findings?.[0]?.path).toBeUndefined();
+});
+
+it('projects only bounded owner totals and preserves unknown scan status', () => {
+  const values = [sample.scannedAt, [1, 2, 3, 4, 5]];
+  const row = {
+    repository: sample.repository,
+    commit: sample.commit,
+    opengrep: values,
+    trivy: values,
+    betterleaks: [sample.scannedAt, null],
+  };
+  const batch = projectPortfolio([row], 415);
+  expect(batch('opengrep')[0]).toMatchObject({
+    status: 'success',
+    counts: { critical: 1, unknown: 5 },
+  });
+  expect(batch('betterleaks')[0]).toMatchObject({ status: 'error' });
+  expect(batch('betterleaks')[0]).not.toHaveProperty('counts');
+  for (const rows of [
+    [row, row],
+    [{ ...row, raw: 'private' }],
+    [{ ...row, repository: 'org/repo' }],
+    [{ ...row, trivy: [sample.scannedAt, [-1, 0, 0, 0, 0]] }],
+  ]) {
+    expect(() => projectPortfolio(rows, 415)).toThrow();
+  }
 });

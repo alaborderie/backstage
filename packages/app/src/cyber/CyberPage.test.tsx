@@ -28,7 +28,7 @@ it('shows only latest findings and filters both summary and history', () => {
         },
       ],
     },
-    { scanner: 'checkmarx', runs: [] },
+    { scanner: 'opengrep', runs: [] },
   ];
   render(<Dashboard data={data} />);
   expect(
@@ -62,7 +62,7 @@ it('never promotes stale, missing or failed results to a current zero', () => {
           runs: [{ ...run, scannedAt: '2020-03-01T00:00:00Z' }],
         },
         {
-          scanner: 'checkmarx',
+          scanner: 'opengrep',
           runs: [
             { id: 2, status: 'error', scannedAt: run.scannedAt },
             { ...run, id: 3 },
@@ -80,4 +80,38 @@ it('never promotes stale, missing or failed results to a current zero', () => {
   expect(screen.getAllByText('Analysis error')).toHaveLength(2);
   expect(screen.getAllByText('Report missing')).toHaveLength(2);
   expect(screen.queryByText(/alerts across/)).not.toBeInTheDocument();
+});
+
+it('separates personal scan totals from individual runs and supports filtering', () => {
+  render(
+    <Dashboard
+      data={[
+        {
+          scanner: 'opengrep',
+          runs: [run],
+          portfolio: [
+            { ...run, findings: undefined, counts: { ...run.counts, high: 4 } },
+            {
+              ...run,
+              findings: undefined,
+              repository: 'alaborderie/second',
+              status: 'error',
+              counts: undefined,
+            },
+          ],
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText('Personal repositories')).toBeInTheDocument();
+  expect(screen.getByText('1 / 2 recent')).toBeInTheDocument();
+  expect(screen.getByText(/4 alerts across/)).toHaveTextContent(
+    'Coverage is incomplete',
+  );
+  fireEvent.change(screen.getByLabelText('Repository'), {
+    target: { value: 'alaborderie/second' },
+  });
+  expect(screen.getByText(/No recent successful analysis/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('View individual scans'));
+  expect(screen.getByText(/1 alert across/)).toBeInTheDocument();
 });
