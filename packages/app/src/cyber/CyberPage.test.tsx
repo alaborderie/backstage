@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { Dashboard, type History } from './CyberPage';
+import { Dashboard, ScanControl, type History } from './CyberPage';
 
 const run = {
   id: 1,
@@ -127,4 +127,20 @@ it('keeps recognized tools visible if the API serves an older scanner list', () 
   );
   expect(screen.getByRole('option', { name: 'Trivy' })).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveTextContent('Reload');
+});
+
+it('allows retry after a failed request and prevents duplicate clicks', async () => {
+  const submit = jest
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValue(undefined);
+  render(<ScanControl submit={submit} />);
+  const button = screen.getByRole('button', { name: 'Scan all repositories' });
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Try again');
+  fireEvent.click(button);
+  expect(await screen.findByRole('status')).toHaveTextContent('Scan requested');
+  expect(button).toBeDisabled();
+  expect(submit).toHaveBeenCalledTimes(2);
 });

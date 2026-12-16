@@ -5,7 +5,7 @@ import {
 import { NotAllowedError } from '@backstage/errors';
 import Router from 'express-promise-router';
 import { OWNER_ENTITY_REF } from '../auth/github';
-import { overview } from './github';
+import { overview, requestScan } from './github';
 
 export default createBackendPlugin({
   pluginId: 'cyber',
@@ -13,21 +13,48 @@ export default createBackendPlugin({
     reg.registerInit({
       deps: {
         config: coreServices.rootConfig,
+        scheduler: coreServices.scheduler,
         httpRouter: coreServices.httpRouter,
         httpAuth: coreServices.httpAuth,
       },
-      async init({ config, httpRouter, httpAuth }) {
+      async init({ config, httpRouter, httpAuth, scheduler }) {
+        if (config.getOptionalBoolean('cyber.weeklyScan')) {
+          await scheduler.scheduleTask({
+            id: 'personal-repository-scan',
+            scope: 'global',
+            frequency: { cron: '0 6 * * 1' },
+            timeout: { minutes: 2 },
+            fn: async () => {
+              try {
+                await requestScan(config);
+              } catch {
+                throw new Error('Unable to request the weekly Cyber scan');
+              }
+            },
+          });
+        }
         const router = Router();
         let cache:
           | { until: number; data: ReturnType<typeof overview> }
           | undefined;
-        router.get('/overview', async (req, res) => {
+        router.use(async (req, res, next) => {
           res.set('Cache-Control', 'private, no-store');
           const { principal } = await httpAuth.credentials(req, {
             allow: ['user'],
           });
           if (principal.userEntityRef !== OWNER_ENTITY_REF)
             throw new NotAllowedError('Owner only');
+          next();
+        });
+        router.post('/scan', async (_req, res) => {
+          try {
+            await requestScan(config);
+            res.status(202).end();
+          } catch {
+            res.status(503).json({ error: 'Scan request unavailable' });
+          }
+        });
+        router.get('/overview', async (req, res) => {
           try {
             if (!cache || cache.until <= Date.now()) {
               cache = { until: Date.now() + 120_000, data: overview(config) };

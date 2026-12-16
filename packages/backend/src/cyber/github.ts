@@ -55,7 +55,7 @@ async function json(
   return response.json();
 }
 
-async function installationToken(config: Config) {
+async function installationToken(config: Config, dispatch = false) {
   const app = config
     .getOptionalConfigArray('integrations.github')
     ?.find(item => item.getString('host') === 'github.com')
@@ -73,10 +73,19 @@ async function installationToken(config: Config) {
     `/app/installations/${installation.id}/access_tokens`,
     {
       repositories: ['cyber-lab'],
-      permissions: { actions: 'read' },
+      permissions: dispatch ? { contents: 'write' } : { actions: 'read' },
     },
   );
   return z.object({ token: z.string().min(1) }).parse(result).token;
+}
+
+// Repository dispatch needs contents:write. Keep this grant separate from report reads.
+export async function requestScan(config: Config) {
+  const token = await installationToken(config, true);
+  const response = await request(token, `${repo}/dispatches`, {
+    event_type: 'cyber-weekly',
+  });
+  if (response.status !== 204) throw new Error('Scan request rejected');
 }
 
 async function download(token: string, artifactId: number) {
