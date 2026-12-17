@@ -96,15 +96,15 @@ export function buildRepositoryEntities(
   repositories: Repository[],
   settings: InventorySettings,
 ): Entity[] {
-  const refs = repositoryRefs(repositories);
-  return repositories.map(repo => {
+  const active = repositories.filter(repo => !repo.archived);
+  const refs = repositoryRefs(active);
+  return active.map(repo => {
     const ref = parseEntityRef(refs.get(slugOf(repo).toLowerCase())!);
     const tags = [
       ...repo.topics,
       ...(repo.language ? [repo.language] : []),
       ...(repo.fork ? ['fork'] : []),
       ...(repo.private ? ['private'] : []),
-      ...(repo.archived ? ['archived'] : []),
     ].flatMap(t => toTag(t) ?? []);
     return {
       apiVersion: 'backstage.io/v1alpha1',
@@ -129,7 +129,7 @@ export function buildRepositoryEntities(
       },
       spec: {
         type: 'repository',
-        lifecycle: repo.archived ? 'deprecated' : 'production',
+        lifecycle: 'production',
         owner: ownerRef(settings, repo.owner) ?? settings.defaultOwner,
       },
     };
