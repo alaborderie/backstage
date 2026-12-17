@@ -55,7 +55,11 @@ async function json(
   return response.json();
 }
 
-async function installationToken(config: Config, dispatch = false) {
+async function installationToken(
+  config: Config,
+  dispatch = false,
+  target?: string,
+) {
   const app = config
     .getOptionalConfigArray('integrations.github')
     ?.find(item => item.getString('host') === 'github.com')
@@ -68,12 +72,13 @@ async function installationToken(config: Config, dispatch = false) {
   const installation = z
     .object({ id })
     .parse(await json(jwt.token, `${repo}/installation`));
+  const permissions = dispatch ? { contents: 'write' } : { actions: 'read' };
   const result = await json(
     jwt.token,
     `/app/installations/${installation.id}/access_tokens`,
     {
-      repositories: ['cyber-lab'],
-      permissions: dispatch ? { contents: 'write' } : { actions: 'read' },
+      repositories: [target?.split('/')[1] ?? 'cyber-lab'],
+      permissions: target ? { metadata: 'read' } : permissions,
     },
   );
   return z.object({ token: z.string().min(1) }).parse(result).token;
@@ -88,7 +93,7 @@ export async function requestScan(config: Config) {
   if (response.status !== 204) throw new Error('Scan request rejected');
 }
 
-async function download(token: string, artifactId: number) {
+async function download(token: string, artifactId: number, details = false) {
   const redirect = await request(
     token,
     `${repo}/actions/artifacts/${artifactId}/zip`,
@@ -118,10 +123,11 @@ async function download(token: string, artifactId: number) {
   let size = 0;
   for await (const chunk of response.body) {
     size += chunk.length;
-    if (size > maxBytes) throw new Error('Archive too large');
+    if (size > (details ? 8 * 1024 * 1024 : maxBytes))
+      throw new Error('Archive too large');
     chunks.push(chunk);
   }
-  return unpack(Buffer.concat(chunks));
+  return unpack(Buffer.concat(chunks), details ? 16 * 1024 * 1024 : undefined);
 }
 
 async function scan(
@@ -213,7 +219,20 @@ async function coverage(token: string, workflowId: number) {
   return projectPortfolio(await download(token, file.id), latest.id);
 }
 
-async function history(token: string, scanner: Scanner, workflowId: number) {
+type Run = {
+  id: number;
+  repository?: string;
+  scannedAt: string;
+  status: string;
+  commit?: string;
+  findings?: ReturnType<typeof projectReport>['findings'];
+};
+
+async function history(
+  token: string,
+  scanner: Scanner,
+  workflowId: number,
+): Promise<Run[]> {
   const { trusted, filesByRun } = await sources(token, scanner, workflowId);
   const results: Awaited<ReturnType<typeof scan>>[] = [];
   const first = new Map<string, number>();
@@ -282,4 +301,34 @@ export async function overview(config: Config) {
       }
     }),
   );
+}
+
+export async function downloadFindings(config: Config, runId: number) {
+  const token = await installationToken(config);
+  const files = z
+    .object({ artifacts: z.array(artifact) })
+    .parse(
+      await json(token, `${repo}/actions/runs/${runId}/artifacts?per_page=100`),
+    );
+  const file = files.artifacts
+    .filter(
+      f => f.workflow_run?.id === runId && f.name === 'cyber-lab-findings',
+    )
+    .sort((a, b) => b.id - a.id)[0];
+  if (!file || file.expired || file.size_in_bytes > 8 * 1024 * 1024)
+    throw new Error('Findings unavailable');
+  return download(token, file.id, true);
+}
+
+export async function defaultBranch(config: Config, repository: string) {
+  const token = await installationToken(config, false, repository);
+  const data = z
+    .object({
+      full_name: z.literal(repository),
+      archived: z.literal(false),
+      disabled: z.literal(false),
+      default_branch: z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/),
+    })
+    .parse(await json(token, `/repos/${repository}`));
+  return data.default_branch;
 }

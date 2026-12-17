@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   discoveryApiRef,
   fetchApiRef,
@@ -91,21 +91,214 @@ function latest({ runs, scanner }: History, repository: string) {
   return current;
 }
 
-function Source({ run, finding }: { run: Run; finding: Finding }) {
+function Source({
+  run,
+  finding,
+}: {
+  run: Pick<Run, 'repository' | 'commit'>;
+  finding: Finding & { alias?: string; revision?: string };
+}) {
   const { path, line } = finding;
   const root = `https://github.com/${run.repository}`;
+  const revision = finding.revision
+    ? `${root}/commit/${finding.revision}`
+    : `${root}/tree/${run.commit}`;
   const href = path
     ? `${root}/blob/${run.commit}/${path}${line ? `#L${line}` : ''}`
-    : `${root}/tree/${run.commit}`;
+    : revision;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">
-      {run.repository} · {path ?? 'View revision'}
-      {path && line ? `:${line}` : ''}
+      {run.repository} · {path ?? finding.alias ?? 'View revision'}
+      {(path || finding.alias) && line ? `:${line}` : ''}
     </a>
   );
 }
 
-export function Dashboard({ data: response }: { data: History[] }) {
+type Invoke = <T>(name: string, input: object) => Promise<T>;
+type Scope = 'portfolio' | 'individual';
+interface Alert extends Finding {
+  scanner: Scanner;
+  repository: string;
+  commit: string;
+  key: string;
+  alias?: string;
+  revision?: string;
+}
+type Page = { total: number; findings: Alert[] };
+
+function Fix({
+  alert,
+  scope,
+  invoke,
+}: {
+  alert: Alert;
+  scope: Scope;
+  invoke: Invoke;
+}) {
+  const [state, setState] = useState<'idle' | 'confirm' | 'pending' | 'error'>(
+    'idle',
+  );
+  const [url, setUrl] = useState('');
+  async function send() {
+    setState('pending');
+    try {
+      const agent = await invoke<{ url: string }>('fix-with-agent', {
+        scope,
+        key: alert.key,
+        confirm: true,
+      });
+      setUrl(agent.url);
+    } catch {
+      setState('error');
+    }
+  }
+  if (url) return <a href={url}>Track agent ↗</a>;
+  if (state === 'confirm')
+    return (
+      <div>
+        <p>
+          Start a Flash agent on the default branch of {alert.repository}? It
+          can open a pull request.
+        </p>
+        <div className={styles.filters}>
+          <button onClick={send}>Start agent</button>
+          <button onClick={() => setState('idle')}>Cancel</button>
+        </div>
+      </div>
+    );
+  return (
+    <div>
+      {state === 'error' && (
+        <p role="alert">
+          Launch unconfirmed. Check Cloud Agents and refresh Cyber before
+          retrying.
+        </p>
+      )}
+      <button
+        disabled={state === 'pending'}
+        onClick={() => setState('confirm')}
+      >
+        {state === 'pending' ? 'Starting…' : 'Fix with agent'}
+      </button>
+    </div>
+  );
+}
+
+function Findings({
+  scope,
+  repository,
+  scanner,
+  invoke,
+}: {
+  scope: Scope;
+  repository: string;
+  scanner: string;
+  invoke: Invoke;
+}) {
+  const [severity, setSeverity] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<Page>();
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const limit = 25;
+  useEffect(() => {
+    let active = true;
+    setPage(undefined);
+    setFailed(false);
+    invoke<Page>('get-findings', {
+      scope,
+      repository: repository || undefined,
+      scanner: scanner || undefined,
+      severity: severity || undefined,
+      offset,
+      limit,
+    }).then(
+      result => {
+        if (active) setPage(result);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [scope, repository, scanner, severity, offset, invoke, retry]);
+  return (
+    <>
+      <div className={styles.row}>
+        <label>
+          Severity
+          <select
+            value={severity}
+            onChange={e => {
+              setSeverity(e.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">All severities</option>
+            {levels.map(level => (
+              <option key={level}>{level}</option>
+            ))}
+          </select>
+        </label>
+        {page && (
+          <div className={styles.filters}>
+            <span aria-live="polite">
+              {page.total
+                ? `${offset + 1}–${offset + page.findings.length} of ${
+                    page.total
+                  }`
+                : 'No matching recent findings'}
+            </span>
+            <button
+              disabled={!offset}
+              onClick={() => setOffset(offset - limit)}
+            >
+              Previous
+            </button>
+            <button
+              disabled={offset + limit >= page.total}
+              onClick={() => setOffset(offset + limit)}
+            >
+              Next
+            </button>
+          </div>
+        )}
+      </div>
+      {failed && (
+        <div role="alert">
+          Finding details unavailable. Counts are still shown.
+          <button onClick={() => setRetry(retry + 1)}>Retry details</button>
+        </div>
+      )}
+      {!failed && !page && <p role="status">Loading findings…</p>}
+      <div className={styles.panel}>
+        {page?.findings.map(alert => (
+          <div key={alert.key} className={styles.entry}>
+            <strong data-state={alert.severity}>{alert.severity}</strong>
+            <div>
+              <Source run={alert} finding={alert} />
+              <div>
+                {tools[alert.scanner].name} · {alert.rule ?? alert.ref}
+              </div>
+              <small>{tools[alert.scanner].action}</small>
+            </div>
+            <Fix alert={alert} invoke={invoke} scope={scope} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function Dashboard({
+  data: response,
+  invoke,
+}: {
+  data: History[];
+  invoke: Invoke;
+}) {
   const data = response.filter(h =>
     Object.prototype.hasOwnProperty.call(tools, h.scanner),
   );
@@ -144,14 +337,7 @@ export function Dashboard({ data: response }: { data: History[] }) {
   const history = selected
     .flatMap(h => h.runs.map(run => ({ scanner: h.scanner, run })))
     .sort((a, b) => Date.parse(b.run.scannedAt) - Date.parse(a.run.scannedAt));
-  const alerts = recent
-    .flatMap(({ run, scanner }) =>
-      (run.findings ?? []).map(finding => ({ run, scanner, finding })),
-    )
-    .sort(
-      (a, b) =>
-        levels.indexOf(a.finding.severity) - levels.indexOf(b.finding.severity),
-    );
+  const capped = recent.some(({ run }) => (total(run) ?? 0) > 100);
   const count = recent.reduce((n, { run }) => n + (total(run) ?? 0), 0);
 
   return (
@@ -258,7 +444,7 @@ export function Dashboard({ data: response }: { data: History[] }) {
           );
         })}
       </div>
-      <h2>Latest findings</h2>
+      <h2 id="cyber-findings">Latest findings</h2>
       {!recent.length ? (
         <p>No recent successful analysis for this selection.</p>
       ) : (
@@ -281,35 +467,30 @@ export function Dashboard({ data: response }: { data: History[] }) {
               </div>
             ))}
           </div>
-          {!portfolio && count > alerts.length && (
+          {!portfolio && capped && (
             <p>Showing up to 100 highest-severity findings per analysis.</p>
           )}
-          <div className={styles.panel}>
-            {alerts.map(({ scanner, run, finding }, index) => (
-              <div
-                className={styles.entry}
-                key={`${run.id}-${finding.ref}-${index}`}
-              >
-                <strong data-state={finding.severity}>
-                  {finding.severity}
-                </strong>
-                <div>
-                  <Source run={run} finding={finding} />
-                  <div>{tools[scanner].action}</div>
-                </div>
-                <small>
-                  {tools[scanner].name} · {finding.rule ?? finding.ref}
-                </small>
-              </div>
-            ))}
-          </div>
+          {count > 0 && (
+            <Findings
+              key={JSON.stringify([
+                portfolio,
+                repository,
+                tool,
+                recent.map(({ run }) => run.id),
+              ])}
+              scope={portfolio ? 'portfolio' : 'individual'}
+              repository={repository}
+              scanner={tool}
+              invoke={invoke}
+            />
+          )}
         </>
       )}
       <h2>{portfolio ? 'Results by repository' : 'Run history'}</h2>
       {portfolio ? (
         <p>
-          Latest batch, sorted by alert count. Only totals are shared. Detailed
-          reports stay on Jarvis.
+          Latest batch, sorted by alert count. Select a repository to filter the
+          findings above.
         </p>
       ) : (
         <p>
@@ -336,7 +517,24 @@ export function Dashboard({ data: response }: { data: History[] }) {
               {tools[scanner].name} ↗
             </a>
             <div>
-              {run.repository ?? 'Target unknown'}
+              {portfolio &&
+              run.repository &&
+              total(run) &&
+              status(run) === 'success' ? (
+                <button
+                  onClick={() => {
+                    setRepository(run.repository!);
+                    setTool(scanner);
+                    document
+                      .getElementById('cyber-findings')
+                      ?.scrollIntoView?.();
+                  }}
+                >
+                  {run.repository}
+                </button>
+              ) : (
+                run.repository ?? 'Target unknown'
+              )}
               <div>
                 <small>
                   {timestamp(run)} {run.commit?.slice(0, 7)}
@@ -396,6 +594,22 @@ export function ScanControl({ submit }: { submit: () => Promise<void> }) {
 export function CyberPage() {
   const discovery = useApi(discoveryApiRef);
   const client = useApi(fetchApiRef);
+  const invoke: Invoke = useCallback(
+    async (name: string, input: object) => {
+      const base = await discovery.getBaseUrl('cyber');
+      const res = await client.fetch(
+        `${base}/.backstage/actions/v1/actions/cyber:${name}/invoke`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        },
+      );
+      if (!res.ok) throw new Error();
+      return (await res.json()).output;
+    },
+    [client, discovery],
+  );
   async function submit() {
     const base = await discovery.getBaseUrl('cyber');
     const res = await client.fetch(`${base}/scan`, { method: 'POST' });
@@ -441,7 +655,7 @@ export function CyberPage() {
       {data && (
         <ScanControl key={data[0]?.portfolio?.[0]?.id} submit={submit} />
       )}
-      {!error && data && <Dashboard data={data} />}{' '}
+      {!error && data && <Dashboard data={data} invoke={invoke} />}{' '}
       {!error && !data && <p role="status">Loading scans…</p>}
     </div>
   );

@@ -6,7 +6,13 @@ import { z } from 'zod';
 
 export const scanners = ['trivy', 'opengrep', 'betterleaks'] as const;
 export type Scanner = (typeof scanners)[number];
-const severities = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
+export const severities = [
+  'critical',
+  'high',
+  'medium',
+  'low',
+  'unknown',
+] as const;
 
 const text = z.string().trim().min(1);
 const report = z.strictObject({
@@ -37,7 +43,10 @@ const report = z.strictObject({
 });
 
 // The archive never touches disk. yauzl enforces the declared size while inflating.
-export function unpack(bytes: Buffer): Promise<unknown> {
+export function unpack(
+  bytes: Buffer,
+  maxExpanded = 4 * 1024 * 1024,
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
     fromBuffer(
       bytes,
@@ -55,7 +64,7 @@ export function unpack(bytes: Buffer): Promise<unknown> {
         zip.once('entry', (entry: Entry) => {
           if (
             entry.fileName !== 'report.json' ||
-            entry.uncompressedSize > 4 * 1024 * 1024
+            entry.uncompressedSize > maxExpanded
           ) {
             reject(new Error('Invalid entry'));
             return;
@@ -82,7 +91,7 @@ export function unpack(bytes: Buffer): Promise<unknown> {
 
 // Never forward free text, scanner URLs or raw IDs. Only link ordinary source
 // paths. For unusual names, the UI links to the revision instead.
-function location(path: string) {
+export function location(path: string) {
   return path.length <= 240 &&
     path
       .split('/')
@@ -94,6 +103,17 @@ function location(path: string) {
           !/[a-zA-Z0-9]{24}|github_pat_|gh[pousr]_|AKIA/.test(part),
       )
     ? path
+    : undefined;
+}
+
+export function safeRule(rule: string, scanner: Scanner) {
+  if (/github_pat_|gh[pousr]_|AKIA/.test(rule)) return undefined;
+  if (scanner !== 'trivy')
+    return /^[a-zA-Z0-9._-]{1,300}$/.test(rule) ? rule : undefined;
+  return /^(?:[A-Z][A-Z0-9-]{0,24}[0-9]{2,12}|GHSA-(?:[a-z0-9]{4}-){2}[a-z0-9]{4}|trivy-[a-f0-9]{16})$/.test(
+    rule,
+  )
+    ? rule
     : undefined;
 }
 
@@ -113,11 +133,9 @@ export function projectReport(input: unknown, scanner: Scanner) {
     .slice(0, 100)
     .map(({ id, ruleId, severity, path, line }) => ({
       ref: createHash('sha256').update(id).digest('hex').slice(0, 12),
-      rule: /^(CVE-\d{4}-\d{4,10}|GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}|CWE-\d{1,5}|AVD-[A-Z]{2,12}-\d{1,8})$/.test(
-        ruleId,
-      )
-        ? ruleId
-        : undefined,
+      rule: safeRule(ruleId, scanner),
+      ...(scanner === 'betterleaks' &&
+        /^masked\/[a-f0-9]{16}$/.test(path) && { alias: path }),
       severity,
       // Betterleaks publishes masked aliases, never source paths.
       path: scanner === 'betterleaks' ? undefined : location(path),
