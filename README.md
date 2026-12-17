@@ -183,8 +183,8 @@ They refresh every 15 minutes (`inventory.schedule`).
 
 - `inventory-github` lists every repository of the owners in
   `inventory.github.owners` as a `repository` Component in the entity namespace
-  of its owner (`component:duscraft/garry`). Archived repositories are
-  `deprecated`; forks, private and archived repositories are tagged. With an App
+  of its owner (`component:duscraft/garry`). Archived repositories are excluded
+  from the catalog; forks and private repositories are tagged. With an App
   installation on the owner it lists private repositories too. Without one it
   lists public repositories and logs one warning naming the owner. Installing
   the App on `duscraft` adds its private repositories, such as `pensee`, at the

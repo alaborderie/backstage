@@ -420,11 +420,13 @@ describe('buildRepositoryEntities', () => {
     expect(entities.map(e => stringifyEntityRef(e)).sort()).toEqual([
       'component:alaborderie/github',
       'component:alaborderie/keyroll',
-      'component:alaborderie/old-thing',
       'component:alaborderie/sfg-bot',
       'component:alaborderie/swagger-codegen',
       'component:duscraft/garry',
     ]);
+    expect(entities.map(e => stringifyEntityRef(e))).not.toContain(
+      'component:alaborderie/old-thing',
+    );
   });
 
   it('carries owner, slug, source and GitHub link', () => {
@@ -449,10 +451,8 @@ describe('buildRepositoryEntities', () => {
     expect(garry.metadata.tags).toEqual(['rust', 'game']);
   });
 
-  it('marks archived repos deprecated and forks with a tag', () => {
-    expect(repoEntity('component:alaborderie/old-thing').spec?.lifecycle).toBe(
-      'deprecated',
-    );
+  it('tags forks and private repos and omits archived repos', () => {
+    expect(entities.find(e => e.metadata.name === 'old-thing')).toBeUndefined();
     expect(
       repoEntity('component:alaborderie/swagger-codegen').metadata.tags,
     ).toContain('fork');
