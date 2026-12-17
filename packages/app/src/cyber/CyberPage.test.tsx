@@ -13,7 +13,9 @@ const run = {
   ],
 };
 
-it('shows only latest findings and filters both summary and history', () => {
+const pending = jest.fn(() => new Promise<never>(() => {}));
+
+it('shows only latest findings and filters both summary and history', async () => {
   const data: History[] = [
     { scanner: 'trivy', runs: [run, { ...run, id: 2 }] },
     {
@@ -30,12 +32,26 @@ it('shows only latest findings and filters both summary and history', () => {
     },
     { scanner: 'opengrep', runs: [] },
   ];
-  render(<Dashboard data={data} />);
+  const invoke = jest.fn().mockResolvedValue({
+    total: 1,
+    findings: [
+      {
+        ...run.findings[0],
+        key: 'key',
+        scanner: 'trivy',
+        repository: run.repository,
+        commit: run.commit,
+      },
+    ],
+  });
+  render(<Dashboard data={data} invoke={invoke} />);
   expect(
     screen.getByText(/1 alert across 2 recent analyses/),
   ).toHaveTextContent('Coverage is incomplete');
   expect(screen.getByText('No data')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /src\/main.ts/ })).toHaveAttribute(
+  expect(
+    await screen.findByRole('link', { name: /src\/main.ts/ }),
+  ).toHaveAttribute(
     'href',
     `https://github.com/alaborderie/example/blob/${run.commit}/src/main.ts#L12`,
   );
@@ -56,6 +72,7 @@ it('shows only latest findings and filters both summary and history', () => {
 it('never promotes stale, missing or failed results to a current zero', () => {
   render(
     <Dashboard
+      invoke={pending}
       data={[
         {
           scanner: 'trivy',
@@ -85,6 +102,7 @@ it('never promotes stale, missing or failed results to a current zero', () => {
 it('separates personal scan totals from individual runs and supports filtering', () => {
   render(
     <Dashboard
+      invoke={pending}
       data={[
         {
           scanner: 'opengrep',
@@ -119,6 +137,7 @@ it('separates personal scan totals from individual runs and supports filtering',
 it('keeps recognized tools visible if the API serves an older scanner list', () => {
   render(
     <Dashboard
+      invoke={pending}
       data={[
         { scanner: 'trivy', runs: [run] },
         { scanner: 'retired' as History['scanner'], runs: [] },
@@ -143,4 +162,53 @@ it('allows retry after a failed request and prevents duplicate clicks', async ()
   expect(await screen.findByRole('status')).toHaveTextContent('Scan requested');
   expect(button).toBeDisabled();
   expect(submit).toHaveBeenCalledTimes(2);
+});
+
+it('pages private findings, confirms a single fix and links to the agent', async () => {
+  const alert = {
+    key: 'exact-key',
+    repository: run.repository,
+    scanner: 'betterleaks',
+    commit: run.commit,
+    ref: 'opaque',
+    rule: 'generic-api-key',
+    alias: 'masked/1234567890abcdef',
+    line: 4,
+    severity: 'unknown',
+  };
+  const invoke = jest
+    .fn()
+    .mockResolvedValueOnce({ total: 26, findings: [alert] })
+    .mockResolvedValueOnce({ total: 26, findings: [{ ...alert, key: 'next' }] })
+    .mockResolvedValueOnce({ url: '/cloud-agents/agents/ag_abcdef' });
+  render(
+    <Dashboard
+      invoke={invoke}
+      data={[{ scanner: 'betterleaks', runs: [], portfolio: [run] }]}
+    />,
+  );
+  expect(
+    await screen.findByText(/masked\/1234567890abcdef:4/),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Next'));
+  await screen.findByText('26–26 of 26');
+  expect(invoke).toHaveBeenLastCalledWith(
+    'get-findings',
+    expect.objectContaining({ scope: 'portfolio', offset: 25 }),
+  );
+  fireEvent.click(screen.getByText('Fix with agent'));
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(invoke).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText('Fix with agent'));
+  fireEvent.click(screen.getByText('Start agent'));
+  expect(screen.getByText('Starting…')).toBeDisabled();
+  expect(await screen.findByText(/Track agent/)).toHaveAttribute(
+    'href',
+    '/cloud-agents/agents/ag_abcdef',
+  );
+  expect(invoke).toHaveBeenLastCalledWith('fix-with-agent', {
+    key: 'next',
+    scope: 'portfolio',
+    confirm: true,
+  });
 });

@@ -7,6 +7,8 @@ import { registerCyberActions } from './actions';
 import { NotAllowedError } from '@backstage/errors';
 import Router from 'express-promise-router';
 import { OWNER_ENTITY_REF } from '../auth/github';
+import { findingReader } from './findings';
+import { agentLauncher } from './fix';
 import { overview, requestScan } from './github';
 
 export default createBackendPlugin({
@@ -16,12 +18,21 @@ export default createBackendPlugin({
       deps: {
         config: coreServices.rootConfig,
         auth: coreServices.auth,
+        discovery: coreServices.discovery,
         registry: actionsRegistryServiceRef,
         scheduler: coreServices.scheduler,
         httpRouter: coreServices.httpRouter,
         httpAuth: coreServices.httpAuth,
       },
-      async init({ config, auth, registry, httpRouter, httpAuth, scheduler }) {
+      async init({
+        config,
+        auth,
+        discovery,
+        registry,
+        httpRouter,
+        httpAuth,
+        scheduler,
+      }) {
         if (config.getOptionalBoolean('cyber.weeklyScan')) {
           await scheduler.scheduleTask({
             id: 'personal-repository-scan',
@@ -53,7 +64,13 @@ export default createBackendPlugin({
             throw error;
           }
         }
-        registerCyberActions(registry, auth, read);
+        registerCyberActions(
+          registry,
+          auth,
+          read,
+          findingReader(config, read),
+          agentLauncher(config, auth, discovery),
+        );
         router.use(['/scan', '/overview'], async (req, res, next) => {
           res.set('Cache-Control', 'private, no-store');
           const { principal } = await httpAuth.credentials(req, {

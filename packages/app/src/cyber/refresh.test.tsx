@@ -16,10 +16,12 @@ it('keeps a vanished selection explicit when the history window refreshes', () =
       ],
     },
   ];
-  const { rerender } = render(<Dashboard data={data('alaborderie/old')} />);
+  const { rerender } = render(
+    <Dashboard invoke={jest.fn()} data={data('alaborderie/old')} />,
+  );
   const select = screen.getByLabelText('Repository');
   fireEvent.change(select, { target: { value: 'alaborderie/old' } });
-  rerender(<Dashboard data={data('alaborderie/current')} />);
+  rerender(<Dashboard invoke={jest.fn()} data={data('alaborderie/current')} />);
   expect(select).toHaveValue('alaborderie/old');
   expect(screen.getByText(/No recent successful analysis/)).toBeInTheDocument();
 });
@@ -29,6 +31,7 @@ it('ignores an earlier unknown target after a newer scan for the selected reposi
   const scannedAt = new Date().toISOString();
   render(
     <Dashboard
+      invoke={jest.fn()}
       data={[
         {
           scanner: 'trivy',
